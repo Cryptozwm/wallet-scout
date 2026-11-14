@@ -48,6 +48,10 @@ GOLD_REGULAR_MIN = cfg('GOLD_REGULAR_MIN', 3)
 DEV_TAGS = {"creator", "dev_team"}
 BOT_TAGS = {"sandwich_bot", "wash_trader", "arbitrager"}
 INSIDER_TAGS = {"creator", "dev_team", "insider", "rat_trader"}
+LAUNCH_SECONDS = 5
+LAUNCH_X = 5
+LAUNCH_MIN_CAS = 3
+BUNDLE_REPEAT_CAS = 2
 BOT_TRADES_30D = cfg('BOT_TRADES_30D', 5000)
 BOT_TOKENS_30D = cfg('BOT_TOKENS_30D', 1500)
 BOT_STRONG_TRADES_30D = 15_000
@@ -66,7 +70,7 @@ GOLD_RULE =(f"「早买金狗」＝币创建后 {EARLY_SECONDS // 60} 分钟内�
 
 LABEL_GROUPS: list[dict[str, str]] = [
     {"id": "follow", "label": "高手", "note": "看他动作，不照买：赚钱、早买金狗、出场好的钱包"},
-    {"id": "avoid", "label": "要避开", "note": "庄家、捆绑、狙击、机器人：前排有它们要小心"},
+    {"id": "avoid", "label": "要避开", "note": "开发者、反复捆绑、开盘秒进常拿高倍、机器人：前排有它们要小心（只标反复出现的行为；只发生一次的同源资金、GMGN 的内部／狙击标签改成参考）"},
     {"id": "ref", "label": "参考", "note": "身分或持仓特征，本身不代表好坏"},
 ]
 RULES: list[dict[str, str]] = [
@@ -88,11 +92,19 @@ RULES: list[dict[str, str]] = [
     *[{"id": tier_id(v), "group": "follow", "label": f"赚{tier_money(v)}+",
        "rule": f"总体盈利 ≥ {tier_money(v)}（跟清理用同一个数字：库里每颗币盈亏加总、GMGN 30 天已实现、GMGN 历史总盈利、平台战绩取最高，"
                f"BSC、RH 合起来或任一条链单独都算；pump.fun 用户算过帐号总盈亏的以它为准）。只标最高一级"} for v in reversed(PNL_TIERS)],
-    {"id": "insider", "group": "avoid", "label": "疑似庄家/内部", "rule": "GMGN 该币标签含 creator / dev_team / insider / rat_trader，或开盘后 60 秒内进场且持仓 ≥ 5%"},
-    {"id": "bundle_member", "group": "avoid", "label": "捆绑成员（同源资金）", "rule": "在某 CA 中，与至少 1 个其他早期地址由同一个非交易所地址提供主币／USD 稳定币"},
-    {"id": "sniper", "group": "avoid", "label": "狙击手", "rule": "GMGN 标 sniper（开池后最早几个区块买入；还没卖就是卖压）"},
+    {"id": "creator", "group": "avoid", "label": "开发者", "rule": "GMGN 标这个钱包是该币的创建者（creator）：发币的人自己的钱包"},
+    {"id": "bundle_repeat", "group": "avoid", "label": "反复捆绑",
+     "rule": f"在 ≥{BUNDLE_REPEAT_CAS} 颗不同的币，都跟其他早期地址由同一个非交易所地址出资（同源资金）；只有一颗币的只标「同源资金」当参考。BSC、Robinhood 同一个 0x 地址合起来算"},
+    {"id": "launch_insider", "group": "avoid", "label": "开盘秒进常拿高倍",
+     "rule": f"≥{LAUNCH_MIN_CAS} 颗不同的币都在开盘后 {LAUNCH_SECONDS} 秒内进场、而且赚到 ≥{LAUNCH_X} 倍（含还没卖的）：很早买、倍数高、而且常常这样。查 CA 的纪录和挖掘纪录合起来算，BSC、Robinhood 同一个 0x 地址合起来算"},
+    {"id": "dealer", "group": "avoid", "label": "庄家（你标的）", "rule": "你在插件卡片上按「庄家」标的，不是自动判定"},
     {"id": "bot", "group": "avoid", "label": "机器人", "rule": BOT_TIER_RULE + BOT_RULE},
     {"id": "hft", "group": "ref", "label": "高频交易", "rule": BOT_TIER_RULE + BOT_RULE},
+    {"id": "insider", "group": "ref", "label": "疑似内部",
+     "rule": "GMGN 该币标签含 dev_team / insider / rat_trader，或开盘后 60 秒内进场且持仓 ≥ 5%。只当参考：GMGN 这几个标签是算法猜的，只发生一次也说明不了什么"},
+    {"id": "bundle_member", "group": "ref", "label": "同源资金",
+     "rule": "在某 CA 中，与至少 1 个其他早期地址由同一个非交易所地址提供主币／USD 稳定币。只有一颗币只当参考（常是同一个出金地址刚好碰在一起）；≥2 颗币才算「反复捆绑」（要避开）"},
+    {"id": "sniper", "group": "ref", "label": "狙击手", "rule": "GMGN 标 sniper（开池后最早几个区块买入；还没卖就是卖压）。只当参考：GMGN 算法判定、没公布门槛"},
     {"id": "kol", "group": "ref", "label": "KOL", "rule": "GMGN 回传 twitter_username，或 GMGN 标签含 kol / renowned"},
     {"id": "fomo_user", "group": "ref", "label": "FOMO 用户", "rule": "某 CA 的 GMGN 前 100 持仓中，持有数量与 FOMO 帐号相差 ≤1 颗，且只对上这一个地址"},
     {"id": "pump_user", "group": "ref", "label": "pump.fun 用户", "rule": "某 CA 的 GMGN 前 100 持仓中，持有数量与 pump.fun 帐号相差 ≤1 颗，且只对上这一个地址"},
@@ -103,12 +115,12 @@ RULES: list[dict[str, str]] = [
 ]
 RULE_LABELS = {rule["id"]: rule["label"] for rule in RULES}
 LABEL_GROUP = {rule["id"]: rule["group"] for rule in RULES}
-FLAGGED = {"insider", "bundle_member", "early_profit", "smart_money", "long_hold_big", "long_pnl", "fresh_gold", "paper_gold",
+FLAGGED = {"creator", "bundle_repeat", "launch_insider", "dealer", "insider", "bundle_member", "early_profit", "smart_money", "long_hold_big", "long_pnl", "fresh_gold", "paper_gold",
            "gold_regular", "top_seller", "diamond"}
 HIDDEN_LABELS = {"gmgn_bundler", "profit_1k"}
 TAG_LABELS = {"smart_degen": "gmgn_smart", "sniper": "sniper", "kol": "kol", "renowned": "kol",
               "whale": "whale", "top_holder": "top_holder", "bluechip_owner": "bluechip", "transfer_in": "transfer_in",
-              **{tag: "insider" for tag in INSIDER_TAGS}}
+              **{tag: "insider" for tag in INSIDER_TAGS}, "creator": "creator"}
 PLATFORM_LABEL = {"FOMO": "fomo_user", "pump.fun": "pump_user"}
 LIB_CHAIN = {"bsc": "BSC", "bnb": "BSC", "sol": "Solana", "solana": "Solana", "robinhood": "Robinhood"}
 GMGN_SLUG = {"BSC": "bsc", "Solana": "sol", "Robinhood": "robinhood", "ETH": "eth", "Base": "base"}
@@ -132,13 +144,13 @@ PUMP_BLOCK_SECONDS = 24 * 3600
 PLAT_ACCT_RULE = ("pump.fun 帐号总盈亏＝pump.fun 自己算的每颗交易过的币盈亏加总（含还没卖的帐面）；"
                   "在 pump.fun 页按「盈利」书签时更新；照钱包地址查 pump.fun 帐号，帐号改过名的照收，钱包库记的名称更正成 pump.fun 现在的名称")
 PLAT_RULE = "平台用户的盈亏以 FOMO／pump.fun 自己算的为准；平台没给时，只有 GMGN 没标 transfer_in（转入）才用 GMGN 的数字"
-LABELS_VERSION = "1"
-KEEP_LABELS = {"insider", "bundle_member", "sniper", "fomo_user", "pump_user", "gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold"}
+LABELS_VERSION = "2"
+KEEP_LABELS = {"creator", "bundle_repeat", "launch_insider", "insider", "bundle_member", "sniper", "fomo_user", "pump_user", "gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold"}
 KEEP_GMGN_TAGS = {"sniper", *INSIDER_TAGS}
 QUIET_RULE = (f"总体盈利不到 ${QUIET_PNL_USD:,} 就不留：库里每颗币的盈亏加总、FOMO／pump.fun 平台战绩、GMGN 30 天已实现盈利、GMGN 历史总盈利（按「更新盈亏」查过的），四个都不到 ${QUIET_PNL_USD:,}"
               f"（同一个 0x 地址在 BSC、Robinhood 合起来算；任一条链单独达标也算，另一条链的亏损不会拖累）。"
               f"例外照样留：你标过的（手动标签、移除过的标签、备注、私人标签、确认相关）、聪明钱追踪中、有名字的（KOL／推特／网站名字）、"
-              f"要避开的（疑似庄家/内部、捆绑成员、狙击手）、FOMO／pump.fun 用户、早买金狗那几条。"
+              f"要避开的（开发者、反复捆绑、开盘秒进常拿高倍）、疑似内部／同源资金／狙击手、FOMO／pump.fun 用户、早买金狗那几条。"
               f"这种钱包预设隐藏；进库满 {PRUNE_AFTER_DAYS} 天、查过 GMGN 30 天统计还是不到 ${QUIET_PNL_USD:,}，"
               f"每天 {PRUNE_HOUR:02d}:00 后先封存再删，可以还原。资金关联纪录另外存着，不会跟着删。")
 FULL_ADDRESS = re.compile(r"^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$")
@@ -520,7 +532,7 @@ FOLLOW_COST = cfg('FOLLOW_COST', 0.03)
 FOLLOW_MIN_N = cfg('FOLLOW_MIN_N', 8)
 FOLLOW_REFRESH_SECONDS = 6 * 3600
 HIGH_FREQ_TRADES = cfg('HIGH_FREQ_TRADES', 1500)
-USE_AVOID = ("insider", "bundle_member", "sniper", "bot")
+USE_AVOID = ("creator", "bundle_repeat", "launch_insider", "dealer", "bot")
 USE_EXIT = ("top_seller",)
 USE_CONFIRM = ("gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold", "smart_money", "early_profit", "gmgn_smart")
 USE_LABEL = {"avoid": "避开", "exit": "看出场", "confirm": "看进场只当确认", "ref": "参考"}
@@ -531,7 +543,7 @@ CARD_RULE = (
     f"跟单纪录只算聪明钱名单（追踪中）里的钱包：最近 {FOLLOW_DAYS} 天他每颗币第一次买进后 {FOLLOW_DELAY} 秒、照名单钱包的下一笔成交价进场，"
     f"他第一次卖出后 {FOLLOW_DELAY} 秒出场（{FOLLOW_WITHIN // 60} 分钟内没成交就用他的卖价打 8 折；24 小时都没卖就用那时的价），每笔扣 {FOLLOW_COST:.0%}；"
     f"满 {FOLLOW_MIN_N} 笔才显示，每 {FOLLOW_REFRESH_SECONDS // 3600} 小时重算。"
-    "用途：避开＝有疑似庄家／捆绑成员／狙击手／机器人标签；看出场＝卖在高点；"
+    "用途：避开＝有开发者／反复捆绑／开盘秒进常拿高倍／你标的庄家／机器人标签；看出场＝卖在高点；"
     "看进场只当确认＝S／A 级，或有金狗类、聪明钱、早期高盈利、GMGN 聪明钱标签（有避开的就不算）；其他是参考。")
 
 
@@ -720,6 +732,30 @@ def refresh_follow_records(now: float | None = None, force: bool = False) -> dic
             "seconds": round(time.time() - started, 1)}
 
 
+def pattern_labels(conn: sqlite3.Connection, chain: str, address: str) -> set[str]:
+    chains = same_wallet_chains(chain)
+    bundle: set[tuple[str, str]] = set()
+    launch: set[tuple[str, str]] = set()
+    for c, ca, cluster, elapsed, roi in conn.execute(
+            f"SELECT chain, ca, cluster, elapsed, roi FROM appearances WHERE chain IN ({','.join('?' * len(chains))}) AND address=?", (*chains, address)):
+        if cluster:
+            bundle.add((c, ca))
+        if elapsed is not None and 0 <= elapsed <= LAUNCH_SECONDS and (num(roi) or 0) >= (LAUNCH_X - 1) * 100:
+            launch.add((c, ca))
+    slugs = [GMGN_SLUG[c] for c in chains if c in GMGN_SLUG]
+    if slugs and _has_table(conn, "sm_mine_hits"):
+        for c, ca, delay, roi in conn.execute(
+                f"SELECT chain, ca, entry_delay, roi FROM sm_mine_hits WHERE chain IN ({','.join('?' * len(slugs))}) AND address=?", (*slugs, address)):
+            if delay is not None and 0 <= delay <= LAUNCH_SECONDS and (num(roi) or 0) >= LAUNCH_X - 1:
+                launch.add((SM_CHAIN.get(c, c), ca))
+    out: set[str] = set()
+    if len(bundle) >= BUNDLE_REPEAT_CAS:
+        out.add("bundle_repeat")
+    if len(launch) >= LAUNCH_MIN_CAS:
+        out.add("launch_insider")
+    return out
+
+
 def recompute_labels(conn: sqlite3.Connection, chain: str, address: str, sibling: bool = True) -> list[str]:
     apps = conn.execute("SELECT * FROM appearances WHERE chain=? AND address=?", (chain, address)).fetchall()
     row = conn.execute("SELECT twitter, gmgn_tags, created_at, pnl30_realized, pf_buys, pnl30_buys, pnl30_sells, pnl30_tokens, removed_labels FROM wallets "
@@ -740,6 +776,7 @@ def recompute_labels(conn: sqlite3.Connection, chain: str, address: str, sibling
         labels |= flags
         early_profit_cas += "early_profit" in flags
         gold_cas += is_early_gold(app, token)
+    labels |= pattern_labels(conn, chain, address)
     if early_profit_cas >= 2:
         labels.add("smart_money")
     if gold_cas >= GOLD_REGULAR_MIN:
@@ -1483,9 +1520,11 @@ def platform_ingest(result: dict[str, Any]) -> dict[str, Any]:
             "skipped": len(result.get("rows") or []) - len(rows), "libraryWallets": total}
 
 
-KEEP_REASON = {"mark": "你标过的", "sm": "聪明钱追踪中", "named": "有名字的", "avoid": "要避开的", "gold": "早买金狗那几条",
+KEEP_REASON = {"mark": "你标过的", "sm": "聪明钱追踪中", "named": "有名字的", "avoid": "要避开的", "flag": "疑似内部／同源资金／狙击手",
+               "gold": "早买金狗那几条",
                "platform": "FOMO／pump.fun 用户"}
-KEEP_LABEL_REASON = {"insider": "avoid", "bundle_member": "avoid", "sniper": "avoid", "fomo_user": "platform", "pump_user": "platform",
+KEEP_LABEL_REASON = {"creator": "avoid", "bundle_repeat": "avoid", "launch_insider": "avoid",
+                     "insider": "flag", "bundle_member": "flag", "sniper": "flag", "fomo_user": "platform", "pump_user": "platform",
                      "gold_regular": "gold", "fresh_gold": "gold", "top_seller": "gold", "diamond": "gold", "paper_gold": "gold"}
 assert set(KEEP_LABEL_REASON) == KEEP_LABELS
 

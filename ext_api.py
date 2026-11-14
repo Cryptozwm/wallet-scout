@@ -175,7 +175,7 @@ def _describe(conn: sqlite3.Connection, key: str, spec: tuple[str, str, tuple[st
             keep = user or p or (sm_row is not None and sm_row["watch"] == 1)
         if not keep:
             continue
-        labels = wl.effective_labels(row) if row else []
+        labels = wl.effective_labels(row) if row else sorted(wl.pattern_labels(conn, chains[0], a))
         bot_removed = bool(row and {"bot", "hft"} & set(wl.loads(row["removed_labels"])))
         if bot_removed:
             bot = ""

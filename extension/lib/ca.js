@@ -114,9 +114,9 @@
   const NAME_SRC_TEXT = { private: "私人标签", label: "你加的标签", GMGN: "GMGN 上的名字", DeBot: "DeBot 上的名字", Ave: "Ave 上的名字", site: "网站上的名字" };
 
   const TAG_PRESETS = [
-    { id: "insider", text: "庄家/内部", group: "avoid" },
-    { id: "bundle_member", text: "捆绑", group: "avoid" },
-    { id: "sniper", text: "狙击手", group: "avoid" },
+    { id: "dealer", text: "庄家", group: "avoid" },
+    { id: "bundle_repeat", text: "捆绑", group: "avoid" },
+    { id: "sniper", text: "狙击手", group: "ref" },
     { id: "bot", text: "机器人", group: "avoid" },
     { id: "smart_money", text: "聪明钱", group: "follow" },
     { id: "long_pnl", text: "长期获利", group: "follow" },

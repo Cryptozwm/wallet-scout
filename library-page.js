@@ -4,7 +4,7 @@ const PLATFORM_EXPORT_TAG = { FOMO: "FOMO", "pump.fun": "pump" };
 const PLATFORM_EXPORT_CHAINS = ["BSC", "Solana", "Robinhood"];
 const EXPORT_KINDS = ["follow", "avoid", "platform"];
 const EXPORT_LABEL_SHORT = [
-  ["insider", "⚠内部"], ["bundle_member", "⚠同源"], ["gmgn_bundler", "⚠捆绑"], ["sniper", "⚠狙击"], ["bot", "⚠机器人"],
+  ["creator", "⚠开发者"], ["bundle_repeat", "⚠反复捆绑"], ["launch_insider", "⚠秒进高倍"], ["dealer", "⚠庄家"], ["bot", "⚠机器人"],
   ["pnl_1m", "赚1M+"], ["pnl_500k", "赚500K+"], ["pnl_200k", "赚200K+"], ["pnl_100k", "赚100K+"], ["pnl_50k", "赚50K+"], ["pnl_30k", "赚30K+"], ["pnl_10k", "赚10K+"], ["pnl_5k", "赚5K+"], ["pnl_3k", "赚3K+"],
   ["gold_regular", "金狗常客"], ["fresh_gold", "新钱包金狗"], ["top_seller", "卖在高点"], ["diamond", "钻石手"], ["paper_gold", "金狗卖飞"],
   ["smart_money", "聪明钱"], ["gmgn_smart", "GMGN聪明钱"], ["long_pnl", "30天赚"], ["early_profit", "早期高盈利"],
@@ -12,7 +12,8 @@ const EXPORT_LABEL_SHORT = [
 ];
 const EXPORT_MAX_LABELS = 4;
 const EXPORT_DROPS = [
-  ["bot", "机器人／高频交易"], ["pending", "还没查交易频率"], ["bundle", "捆绑（同源资金）"], ["insider", "疑似庄家／内部"], ["sniper", "狙击手"],
+  ["bot", "机器人／高频交易"], ["pending", "还没查交易频率"], ["creator", "开发者"], ["bundle_repeat", "反复捆绑"], ["launch_insider", "开盘秒进常拿高倍"],
+  ["bundle", "同源资金（一颗币也算）"], ["insider", "疑似内部"], ["sniper", "狙击手"],
 ];
 const EXPORT_DEFAULT_DROPS = ["bot", "pending", "quiet"];
 const EXPORT_GRADES = ["S", "A", "B", "C", "D"];
@@ -111,7 +112,7 @@ function walletExportRemark(labels, manual, platformRows, groupOf, labelName = {
     .filter((id) => (groupOf[id] === "follow" || groupOf[id] === "avoid") && !EXPORT_SKIP.has(id) && !(id === "profit_1k" && pfBest))
     .sort((a, b) => rank(a) - rank(b)).slice(0, EXPORT_MAX_LABELS)
     .flatMap((id) => {
-      if (id === "bundle_member") {
+      if (id === "bundle_repeat" || id === "bundle_member") {
         const rows = (stats.bundles || []).slice(0, EXPORT_MAX_BUNDLES);
         return rows.length ? rows.map((b) => `⚠${b.symbol || "?"}捆${b.group}`) : ["⚠捆绑"];
       }
@@ -237,6 +238,9 @@ function exportDropHit(w, drop, highFreq = EXPORT_HIGH_FREQ, now = Date.now() / 
     case "highfreq": return !w.bot && Number(card.trades) >= highFreq;
     case "bundle": return labels.includes("bundle_member");
     case "insider": return labels.includes("insider");
+    case "creator": return labels.includes("creator");
+    case "bundle_repeat": return labels.includes("bundle_repeat");
+    case "launch_insider": return labels.includes("launch_insider");
     case "sniper": return labels.includes("sniper");
     case "loss30": return card.realized != null && Number(card.realized) < 0;
     case "dormant": return (card.style || []).includes("休眠");

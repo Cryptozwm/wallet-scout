@@ -512,7 +512,7 @@ function renderConcentration(rows, topHits) {
   segLib.style.width = width(lib - av - fo);
   $("conc-text").innerHTML = `<span class="lib" title="前 100 里钱包库认得的钱包合计持仓（不含池子和交易所）"><i style="background:var(--info)"></i>在库合计 <b>${fmt(lib)}</b></span>
     <span class="fo" title="高手合计持仓"><i style="background:var(--up)"></i>高手 <b>${fmt(fo)}</b></span>
-    <span class="av" title="要避开（庄家、捆绑、狙击、机器人）合计持仓"><i style="background:var(--down)"></i>避开 <b>${fmt(av)}</b></span>
+    <span class="av" title="要避开（开发者、反复捆绑、开盘秒进常拿高倍、你标的庄家、机器人）合计持仓"><i style="background:var(--down)"></i>避开 <b>${fmt(av)}</b></span>
     <span title="前 10 大持有人合计持仓，不含池子和交易所">前 10 <b>${fmt(top10)}</b></span>`;
 }
 
