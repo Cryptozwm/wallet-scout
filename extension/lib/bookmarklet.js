@@ -537,6 +537,7 @@ function wiRelayClient() {
         return r.json;
       }
       if (status === -1) throw Object.assign(new Error("书签不肯查这个网址"), { fatal: true });
+      if (status === 403 && r.json && /client not allowed/i.test(String(r.json.message || ""))) throw Object.assign(new Error("pump.fun 不让网站以外的程序读这份数据（Client not allowed），书签这条路读不到了：请改用钱包库插件的「抓名字」，插件会直接读 pump.fun 页上的持有者表格"), { fatal: true, notAllowed: true });
       if (status === 403) throw Object.assign(new Error("pump.fun 挡下来了（HTTP 403），可能要先过人机验证：在 pump.fun 页刷新、验证完再按一次书签"), { fatal: true });
       if (status && status !== 429 && status < 500) throw Object.assign(new Error("pump.fun 回 HTTP " + status), { status });
       if (k >= 4) {

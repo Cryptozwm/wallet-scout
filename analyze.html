@@ -8,6 +8,7 @@
   <title>查地址｜MEME 钱包侦查</title>
   <script src="./theme-boot.js?v=20261025-ui"></script>
   <link rel="stylesheet" href="./app.css?v=20261112-savedcheck">
+  <link rel="stylesheet" href="./upstream.css?v=20261116-upstream">
 </head>
 <body data-page="lookup">
   <nav class="rail" aria-label="主要功能">
@@ -33,7 +34,7 @@
           <summary>高级</summary>
           <div class="adv-grid">
             <label class="field">链
-              <select id="analyze-chain"><option value="" selected>自动判断</option><option>BSC</option><option>ETH</option><option>Base</option><option>Robinhood</option><option>Solana</option></select>
+              <select id="analyze-chain"><option value="" selected>自动判断</option><option>BSC</option><option>ETH</option><option>Base</option><option>Robinhood</option><option>Elysium</option><option>Solana</option></select>
             </label>
             <label class="field">合约：开盘后时间窗
               <select id="window"><option value="15">开盘后 15 分钟</option><option value="60" selected>开盘后 1 小时</option><option value="360">开盘后 6 小时</option></select>
@@ -51,7 +52,7 @@
       <div class="recent" id="recent" hidden></div>
 
       <form id="scan-form" hidden>
-        <select id="chain"><option value="Auto" selected>自动判断</option><option>ETH</option><option>Base</option><option>BSC</option><option>Solana</option><option>Arbitrum</option><option>Robinhood</option></select>
+        <select id="chain"><option value="Auto" selected>自动判断</option><option>ETH</option><option>Base</option><option>BSC</option><option>Solana</option><option>Arbitrum</option><option>Robinhood</option><option>Elysium</option></select>
         <input id="contract">
         <button type="submit">查合约</button>
       </form>
@@ -183,15 +184,16 @@
           </details>
         </div>
 
-        <div id="wallet-view" hidden><div id="trace-result"></div></div>
+        <div id="wallet-view" hidden><section class="upstream-panel" id="upstream-panel" aria-live="polite" hidden></section><div id="trace-result"></div></div>
       </section>
     </main>
   </div>
 
   <script src="./jszip.min.js?v=3.10.1"></script>
   <script src="./shell.js?v=20261111-card"></script>
-  <script src="./wallet-investigator.js?v=20261111-relay"></script>
+  <script src="./wallet-investigator.js?v=20261201-oldfix"></script>
   <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./analyze.js?v=20261113-fomoext"></script>
+  <script src="./analyze.js?v=20261201-elysium"></script>
+  <script src="./upstream.js?v=20261116-upstream"></script>
 </body>
 </html>

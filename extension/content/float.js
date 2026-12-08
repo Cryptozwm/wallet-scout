@@ -25,44 +25,50 @@
   }
 
   const CSS = `
-  :host { all: initial; }
+  :host { all: initial;
+    --f-bubble: #12161c; --f-panel: #0e1217; --f-bar: #12161c; --f-line: #2a3340; --f-line2: #222b36;
+    --f-ink: #e8edf3; --f-muted: #9aa7b4; --f-grip: #4a5765; --f-sh1: rgba(0,0,0,.45); --f-sh2: rgba(0,0,0,.55); --f-sh3: rgba(0,0,0,.6); }
+  /* 白色外观（跟侧栏同一套浅色色票；外框线比侧栏深一点，贴在白底网页上才看得出边） */
+  :host(.light) {
+    --f-bubble: #ffffff; --f-panel: #f5f5f5; --f-bar: #ffffff; --f-line: #d5d9de; --f-line2: #eaecef;
+    --f-ink: #1e2329; --f-muted: #707a8a; --f-grip: #b7bdc6; --f-sh1: rgba(0,0,0,.16); --f-sh2: rgba(0,0,0,.22); --f-sh3: rgba(0,0,0,.24); }
   * { box-sizing: border-box; }
   .bubble {
     position: fixed; right: ${EDGE}px; bottom: ${EDGE}px; width: 52px; height: 52px; border-radius: 50%;
-    background: #12161c; border: 1px solid #2a3340; color: #e8edf3; cursor: pointer; z-index: 2147483000;
-    display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+    background: var(--f-bubble); border: 1px solid var(--f-line); color: var(--f-ink); cursor: pointer; z-index: 2147483000;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px var(--f-sh1);
     transition: transform .12s ease, box-shadow .12s ease; -webkit-user-select: none; user-select: none;
   }
-  .bubble:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.55); }
+  .bubble:hover { transform: translateY(-2px); box-shadow: 0 10px 26px var(--f-sh2); }
   .bubble img { width: 30px; height: 30px; border-radius: 7px; pointer-events: none; display: block; }
   .dot {
     position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
     background: #f0b90b; color: #1a1300; font: 700 12px/20px -apple-system,"Microsoft JhengHei",sans-serif;
-    text-align: center; border: 2px solid #12161c; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+    text-align: center; border: 2px solid var(--f-bubble); box-shadow: 0 1px 4px var(--f-sh1);
   }
   .panel {
     position: fixed; z-index: 2147483001; width: ${DEFAULT.w}px; height: ${DEFAULT.h}px;
-    background: #0e1217; border: 1px solid #2a3340; border-radius: 12px; overflow: hidden;
-    box-shadow: 0 16px 48px rgba(0,0,0,.6); display: flex; flex-direction: column;
+    background: var(--f-panel); border: 1px solid var(--f-line); border-radius: 12px; overflow: hidden;
+    box-shadow: 0 16px 48px var(--f-sh3); display: flex; flex-direction: column;
   }
   .bar {
     height: 34px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px;
-    background: #12161c; border-bottom: 1px solid #222b36; cursor: move; -webkit-user-select: none; user-select: none;
+    background: var(--f-bar); border-bottom: 1px solid var(--f-line2); cursor: move; -webkit-user-select: none; user-select: none;
   }
   .bar img { width: 16px; height: 16px; border-radius: 4px; }
-  .bar b { font: 700 13px/1 -apple-system,"Microsoft JhengHei",sans-serif; color: #e8edf3; }
+  .bar b { font: 700 13px/1 -apple-system,"Microsoft JhengHei",sans-serif; color: var(--f-ink); }
   .bar .sp { flex: 1; }
   .bar button {
-    width: 26px; height: 24px; border: none; background: transparent; color: #9aa7b4; cursor: pointer;
+    width: 26px; height: 24px; border: none; background: transparent; color: var(--f-muted); cursor: pointer;
     border-radius: 6px; font-size: 15px; line-height: 1; display: flex; align-items: center; justify-content: center;
   }
-  .bar button:hover { background: #222b36; color: #e8edf3; }
-  iframe { flex: 1; width: 100%; border: 0; background: #0e1217; }
+  .bar button:hover { background: var(--f-line2); color: var(--f-ink); }
+  iframe { flex: 1; width: 100%; border: 0; background: var(--f-panel); }
   .grip {
     position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 2;
   }
   .grip::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px;
-    border-right: 2px solid #4a5765; border-bottom: 2px solid #4a5765; }
+    border-right: 2px solid var(--f-grip); border-bottom: 2px solid var(--f-grip); }
   [hidden] { display: none !important; }
   `;
 
@@ -156,13 +162,24 @@
 
     shadow.appendChild(bubbleEl);
     shadow.appendChild(panelEl);
+    paintTheme();
     (document.documentElement || document.body).appendChild(host);
   }
+
+  let themePref = "system";
+  const sysLight = (() => { try { return matchMedia("(prefers-color-scheme: light)"); } catch (_) { return null; } })();
+  function paintTheme() {
+    if (!host) return;
+    const light = themePref === "light" || (themePref === "system" && !!(sysLight && sysLight.matches));
+    host.classList.toggle("light", light);
+  }
+  if (sysLight) { try { sysLight.addEventListener("change", paintTheme); } catch (_) {  } }
 
   async function mount() {
     if (host) return;
     await whoami();
     await restoreState();
+    themePref = (await lsGet({ theme: "system" })).theme || "system";
     build();
     if (iframeEl && !iframeEl.src) iframeEl.src = iframeSrc();
     render();
@@ -207,8 +224,9 @@
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local" || !changes.panelMode) return;
-      applyMode(changes.panelMode.newValue);
+      if (area !== "local") return;
+      if (changes.theme) { themePref = changes.theme.newValue || "system"; paintTheme(); }
+      if (changes.panelMode) applyMode(changes.panelMode.newValue);
     });
   } catch (_) {  }
 

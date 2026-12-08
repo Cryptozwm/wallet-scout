@@ -1,0 +1,45 @@
+.upstream-panel {
+  margin: 0 0 18px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--r-box);
+  background: var(--surface);
+}
+.up-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+.up-title h2 { margin: 0; font-size: 17px; }
+.up-title p { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
+.up-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.up-summary { margin: 0 0 12px; color: var(--ink-2); line-height: 1.7; max-width: 110ch; }
+.up-summary strong { color: var(--ink); font-family: var(--font-num); }
+.up-note { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.up-error { margin: 0; color: var(--down); }
+.up-progress p { margin: 8px 0 0; }
+.up-bar { height: 4px; overflow: hidden; border-radius: 2px; background: var(--raised-2); }
+.up-bar > span { display: block; height: 100%; background: var(--gold); transition: width 0.4s var(--ease); }
+.up-table td { vertical-align: top; }
+.up-check { width: 34px; padding-right: 0; }
+.up-check input { width: 16px; height: 16px; accent-color: var(--gold); cursor: pointer; }
+.up-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.up-conf { display: inline-block; min-width: 28px; padding: 1px 8px; border-radius: 4px; font-weight: 700; text-align: center; }
+.up-conf-high { background: var(--up-soft); color: var(--up); }
+.up-conf-mid { background: var(--gold-soft); color: var(--gold); }
+.up-conf-low { background: var(--raised-2); color: var(--muted); }
+.up-kind { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 12.5px; font-weight: 700; }
+.up-kind-win { background: var(--up-soft); color: var(--up); }
+.up-kind-loss { background: var(--down-soft); color: var(--down); }
+.up-skip { color: var(--warn); font-size: 13.5px; }
+.up-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 12px 0 4px; }
+.up-more { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.up-more > summary { cursor: pointer; }
+.up-more > summary:hover { color: var(--ink); }
+.up-more[open] > summary { margin-bottom: 8px; }
+.up-more p { max-width: 100ch; margin: 6px 0 0; line-height: 1.65; }
+.upstream-panel .full-address { word-break: break-all; }
+@media (max-width: 720px) {
+  .upstream-panel { padding: 14px 12px; }
+  .up-actions { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .up-bar > span { transition: none; }
+}

@@ -26,6 +26,7 @@ import smart_money
 import ext_api
 import fomo_board
 import library_bulk
+import upstream
 from oss_config import DATA_DIR
 
 
@@ -36,7 +37,7 @@ NODE_EXECUTABLE = Path(os.environ.get("NODE_EXECUTABLE") or shutil.which("node")
 NODE_DIR = NODE_EXECUTABLE.parent
 PNPM = Path(os.environ.get("PNPM_EXECUTABLE") or shutil.which("pnpm.cmd") or shutil.which("pnpm") or DEFAULT_PNPM)
 NPX = shutil.which("npx.cmd") or shutil.which("npx")
-GMGN_CHAINS = {"sol", "bsc", "base", "eth", "robinhood", "arc", "stable"}
+GMGN_CHAINS = {"sol", "bsc", "base", "eth", "robinhood", "elysium", "arc", "stable"}
 EVM_ADDRESS = re.compile(r"^0x[a-fA-F0-9]{40}$")
 SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 CLI_LOCK = threading.Lock()
@@ -75,9 +76,11 @@ EVM_RPC_URLS = {
     "https://1rpc.io/base",
     "https://arbitrum-one-rpc.publicnode.com",
     "https://arb1.arbitrum.io/rpc",
+    "https://rpc.elysium.kinetiq.xyz",
 }
-EVM_RPC_METHODS = {"eth_getBlockByNumber", "eth_getLogs", "eth_call", "eth_getCode", "eth_getBalance"}
-DEX_CHAIN_IDS = {"ETH": "ethereum", "BSC": "bsc", "Base": "base", "Arbitrum": "arbitrum", "Solana": "solana"}
+EVM_RPC_METHODS = {"eth_getBlockByNumber", "eth_getLogs", "eth_call", "eth_getCode", "eth_getBalance",
+                   "eth_getTransactionCount"}
+DEX_CHAIN_IDS = {"ETH": "ethereum", "BSC": "bsc", "Base": "base", "Arbitrum": "arbitrum", "Solana": "solana", "Elysium": "elysium"}
 BINANCE_CHAIN_IDS = {"ETH": "1", "BSC": "56", "Base": "8453", "Solana": "CT_501"}
 RELAY_CHAIN_NAMES = {
     1: "ETH",
@@ -89,6 +92,47 @@ RELAY_CHAIN_NAMES = {
     43114: "Avalanche",
     792703809: "Solana",
 }
+
+TAILNET_STATIC_EXT = {".html", ".js", ".css", ".png", ".svg", ".ico", ".woff2"}
+TAILNET_DENY_TOP = {"backup", "data", "logs", "library-archive", "node_modules", "artifacts", "__pycache__", ".git"}
+TAILNET_DENY_POST = {"/api/credentials"}
+_TAILNET: dict[str, Any] = {"at": 0.0, "ok": False, "logins": frozenset(), "host": ""}
+_TAILNET_LOCK = threading.Lock()
+
+
+def tailscale_exe() -> str | None:
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    program_files = os.environ.get("ProgramFiles")
+    default = Path(program_files) / "Tailscale" / "tailscale.exe" if program_files else None
+    return str(default) if default and default.exists() else None
+
+
+def tailnet_self() -> dict[str, Any]:
+    with _TAILNET_LOCK:
+        now = time.time()
+        if now - _TAILNET["at"] < (300 if _TAILNET["ok"] else 30):
+            return dict(_TAILNET)
+        info: dict[str, Any] = {"at": now, "ok": False, "logins": frozenset(), "host": ""}
+        exe = tailscale_exe()
+        if exe:
+            try:
+                done = subprocess.run(
+                    [exe, "status", "--json"], capture_output=True, timeout=8,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                )
+                data = json.loads(done.stdout.decode("utf-8-sig", "replace") or "{}")
+                me = data.get("Self") or {}
+                user = (data.get("User") or {}).get(str(me.get("UserID"))) or {}
+                login = str(user.get("LoginName") or "").strip().lower()
+                host = str(me.get("DNSName") or "").strip().rstrip(".").lower()
+                if login and host.endswith(".ts.net"):
+                    info.update(ok=True, logins=frozenset({login}), host=host)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        _TAILNET.update(info)
+        return dict(info)
 
 
 class DataBlob(ctypes.Structure):
@@ -1029,8 +1073,9 @@ DETECT_RPC = {
     "ETH": ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
     "Base": ["https://base-rpc.publicnode.com", "https://mainnet.base.org"],
     "Robinhood": ["https://robinhood-rpc.publicnode.com", "https://rpc.mainnet.chain.robinhood.com"],
+    "Elysium": ["https://rpc.elysium.kinetiq.xyz"],
 }
-DETECT_GMGN = {"BSC": "bsc", "ETH": "eth", "Base": "base", "Robinhood": "robinhood", "Solana": "sol"}
+DETECT_GMGN = {"BSC": "bsc", "ETH": "eth", "Base": "base", "Robinhood": "robinhood", "Elysium": "elysium", "Solana": "sol"}
 DISK_CACHE_FILE = CREDENTIAL_DIR / "public-cache.json"
 DISK_CACHE_LOCK = threading.Lock()
 _disk_cache: dict[str, tuple[float, Any]] | None = None
@@ -1121,7 +1166,7 @@ def detect_evm(address: str) -> dict[str, Any]:
         t.start()
     for t in threads:
         t.join(20)
-    order = ["BSC", "ETH", "Base", "Robinhood"]
+    order = ["BSC", "ETH", "Base", "Robinhood", "Elysium"]
     contract_chains = [c for c in order if chains.get(c, {}).get("kind") in ("token", "contract")]
     if contract_chains:
         tok = [c for c in contract_chains if chains[c]["kind"] == "token"]
@@ -1305,7 +1350,7 @@ def binance_positions(chain: str, address: str) -> dict[str, Any]:
 
 
 def binance_prices() -> dict[str, Any]:
-    symbols = json.dumps(["ETHUSDT", "BNBUSDT", "SOLUSDT"], separators=(",", ":"))
+    symbols = json.dumps(["ETHUSDT", "BNBUSDT", "SOLUSDT", "HYPEUSDT"], separators=(",", ":"))
     query = urllib.parse.urlencode({"symbols": symbols})
     payload = request_json(f"https://api.binance.com/api/v3/ticker/price?{query}")
     if not isinstance(payload, list):
@@ -1365,12 +1410,67 @@ class WalletHandler(SimpleHTTPRequestHandler):
     def same_origin(self) -> bool:
         origin = self.headers.get("Origin")
         port = self.server.server_address[1]
-        return origin is None or origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        if origin is None or origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}:
+            return True
+        if self.tailnet_request() and self.tailnet_allowed():
+            parsed = urllib.parse.urlsplit(origin)
+            return parsed.scheme == "https" and (parsed.hostname or "").lower() == tailnet_self()["host"]
+        return False
+
+    def tailnet_request(self) -> bool:
+        if self.headers.get("Tailscale-User-Login") or self.headers.get("Tailscale-Funnel-Request"):
+            return True
+        host = str(self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(":")[0].strip().lower()
+        return host.endswith(".ts.net")
+
+    def tailnet_allowed(self) -> bool:
+        if self.headers.get("Tailscale-Funnel-Request"):
+            return False
+        login = str(self.headers.get("Tailscale-User-Login") or "").strip().lower()
+        if not login:
+            return False
+        info = tailnet_self()
+        return bool(info["ok"]) and login in info["logins"]
+
+    def tailnet_path_ok(self, bare: str) -> bool:
+        path = urllib.parse.unquote(bare)
+        if path in ("/", "/analyze", "/m", "/m/") or path.startswith("/api/"):
+            return True
+        parts = [p for p in path.split("/") if p]
+        if not parts or parts[0] in TAILNET_DENY_TOP or any(p.startswith(".") for p in parts):
+            return False
+        suffix = Path(parts[-1]).suffix.lower()
+        if suffix == ".json":
+            return parts[0] == "m"
+        return suffix in TAILNET_STATIC_EXT
+
+    def tailnet_block(self, write: bool = False) -> str:
+        if not self.tailnet_request():
+            return ""
+        if not self.tailnet_allowed():
+            return "只收这台电脑同一个 Tailscale 帐号的设备"
+        if write:
+            if self.path.partition("?")[0] in TAILNET_DENY_POST:
+                return "手机不能改密钥，请在电脑上改"
+            if not self.same_origin():
+                return "只收这台电脑自己的 Tailscale 网址送来的数据"
+            return ""
+        return "" if self.tailnet_path_ok(self.path.partition("?")[0]) else "手机版拿不到这个文件"
+
+    def do_HEAD(self) -> None:
+        if self.tailnet_block():
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        super().do_HEAD()
 
     def ext_origin(self) -> bool:
         return self.same_origin() or str(self.headers.get("Origin") or "").startswith("chrome-extension://")
 
     def do_GET(self) -> None:
+        blocked = self.tailnet_block()
+        if blocked:
+            self.send_json({"ok": False, "error": blocked}, HTTPStatus.FORBIDDEN)
+            return
         bare, _, query = self.path.partition("?")
         if bare in ("/", "/analyze"):
             if bare == "/analyze":
@@ -1414,7 +1514,11 @@ class WalletHandler(SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self) -> None:
-        if self.path not in {"/api/gmgn/token", "/api/gmgn/wallet", "/api/gmgn/identity", "/api/explorer", "/api/relay/requests", "/api/solana-rpc", "/api/evm-rpc", "/api/dexscreener/pairs", "/api/binance/positions", "/api/binance/prices", "/api/defillama/block", "/api/credentials", "/api/library/ingest", "/api/library/trace-ingest", "/api/nodereal/transfers", "/api/library/search", "/api/library/wallet", "/api/library/token-summary", "/api/library/update", "/api/library/link-review", "/api/library/link-reviews", "/api/library/export", "/api/analyze/quick", "/api/library/user-labels/import", "/api/library/user-labels/export", "/api/library/user-labels/lookup", "/api/match/platform-users", "/api/pump/sync-import", "/api/pump/board-import"} and self.path not in smart_money.PATHS and self.path not in ext_api.PATHS and self.path not in fomo_board.PATHS and self.path not in library_bulk.PATHS:
+        blocked = self.tailnet_block(write=True)
+        if blocked:
+            self.send_json({"ok": False, "error": blocked}, HTTPStatus.FORBIDDEN)
+            return
+        if self.path not in {"/api/gmgn/token", "/api/gmgn/wallet", "/api/gmgn/identity", "/api/explorer", "/api/relay/requests", "/api/solana-rpc", "/api/evm-rpc", "/api/dexscreener/pairs", "/api/binance/positions", "/api/binance/prices", "/api/defillama/block", "/api/credentials", "/api/library/ingest", "/api/library/trace-ingest", "/api/nodereal/transfers", "/api/library/search", "/api/library/wallet", "/api/library/token-summary", "/api/library/update", "/api/library/link-review", "/api/library/link-reviews", "/api/library/export", "/api/analyze/quick", "/api/library/user-labels/import", "/api/library/user-labels/export", "/api/library/user-labels/lookup", "/api/library/funder-kinds", "/api/match/platform-users", "/api/pump/sync-import", "/api/pump/board-import"} and self.path not in smart_money.PATHS and self.path not in ext_api.PATHS and self.path not in fomo_board.PATHS and self.path not in library_bulk.PATHS and self.path not in upstream.PATHS:
             self.send_json({"ok": False, "error": "找不到此 API"}, HTTPStatus.NOT_FOUND)
             return
         try:
@@ -1442,6 +1546,12 @@ class WalletHandler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": False, "error": "只收这台本机服务自己页面送来的数据"}, HTTPStatus.FORBIDDEN)
                     return
                 self.send_json(library_bulk.handle(self.path, payload if isinstance(payload, dict) else {}))
+                return
+            if self.path in upstream.PATHS:
+                if not self.same_origin():
+                    self.send_json({"ok": False, "error": "只收这台本机服务自己页面送来的数据"}, HTTPStatus.FORBIDDEN)
+                    return
+                self.send_json(upstream.handle(self.path, payload if isinstance(payload, dict) else {}))
                 return
             if self.path == "/api/credentials":
                 changes: dict[str, str | None] = {}
@@ -1488,6 +1598,7 @@ class WalletHandler(SimpleHTTPRequestHandler):
                     "/api/library/user-labels/import": user_labels.import_text,
                     "/api/library/user-labels/export": user_labels.export,
                     "/api/library/user-labels/lookup": user_labels.lookup,
+                    "/api/library/funder-kinds": wallet_library.funder_kinds,
                 }[self.path]
                 self.send_json(handler(payload if isinstance(payload, dict) else {}))
                 return
@@ -1564,7 +1675,7 @@ def library_maintenance(first_delay: float = 300, every: float = 1800) -> None:
     time.sleep(first_delay)
     fetch = gmgn_paced
     while True:
-        for step in (lambda: wallet_library.relabel_if_stale(), wallet_library.classify_funders, wallet_library.purge_spoofs, lambda: wallet_library.refresh_tokens(fetch),
+        for step in (lambda: wallet_library.relabel_if_stale(), wallet_library.classify_funders, wallet_library.purge_service_clusters, wallet_library.purge_spoofs, lambda: wallet_library.refresh_tokens(fetch),
                      lambda: wallet_library.check_quiet_stats(fetch), lambda: wallet_library.refresh_platform_strength(fetch),
                      lambda: wallet_library.refresh_pump_pnl(platform_match.pump_user_pnl), wallet_library.purge_bots,
                      lambda: wallet_library.check_bot_stats(fetch), wallet_library.purge_bots, wallet_library.refresh_follow_records,
@@ -1582,6 +1693,7 @@ def main() -> None:
     parser.add_argument("--no-smart-money", action="store_true", help="不启动聪明钱背景追踪")
     parser.add_argument("--no-prune", action="store_true", help="不跑钱包库每天自动清理（测试服务器用）")
     args = parser.parse_args()
+    upstream.CLI = gmgn_paced
     if not args.no_smart_money:
         smart_money.start(gmgn_api_key)
     if not args.no_prune:

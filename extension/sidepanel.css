@@ -26,8 +26,31 @@
   --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   color-scheme: dark;
 }
+:root[data-theme="light"] {
+  --canvas: #f5f5f5;
+  --surface: #ffffff;
+  --raised: #fafafa;
+  --raised-2: #f0f1f2;
+  --line: #eaecef;
+  --line-soft: #f0f1f2;
+  --ink: #1e2329;
+  --ink-2: #474d57;
+  --muted: #707a8a;
+  --faint: #929aa5;
+  --gold: #c99400;
+  --up: #03a66d;
+  --down: #cf304a;
+  --info: #2f6fdc;
+  --ally: #138a99;
+  --up-bg: rgba(3, 166, 109, 0.10);
+  --down-bg: rgba(207, 48, 74, 0.09);
+  --info-bg: rgba(47, 111, 220, 0.09);
+  --ally-bg: rgba(19, 138, 153, 0.09);
+  --gold-bg: rgba(201, 148, 0, 0.10);
+  color-scheme: light;
+}
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --canvas: #f5f5f5;
     --surface: #ffffff;
     --raised: #fafafa;
@@ -89,6 +112,8 @@ button { cursor: pointer; }
 .icon-btn:hover { background: var(--raised-2); color: var(--ink); }
 .icon-btn svg { width: 16px; height: 16px; }
 .icon-btn.spin svg { animation: spin 0.9s linear infinite; }
+.theme-btn .ti { display: none; }
+.theme-btn[data-pref="system"] .ti-system, .theme-btn[data-pref="light"] .ti-light, .theme-btn[data-pref="dark"] .ti-dark { display: block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ca { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 6px 5px 8px; border-radius: 6px; background: var(--canvas); }
 .ca code { flex: 1; min-width: 0; font: 12px/1.35 var(--mono); color: var(--ink-2); word-break: break-all; user-select: all; }

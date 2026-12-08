@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const DEFAULTS = { server: "http://127.0.0.1:8787", badges: true, site: "gmgn", auto: true, panelMode: "side" };
+const DEFAULTS = { server: "http://127.0.0.1:8787", badges: true, site: "gmgn", auto: true, panelMode: "side", theme: "system" };
 const AUTO_MS = 60 * 1000;
 const EMBED = new URLSearchParams(location.search).get("embed") === "1";
 const DEV_URL = new URLSearchParams(location.search).get("url");
@@ -51,7 +51,7 @@ const platText = (p) => (p === "pump.fun" ? "pump" : p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => (String(s || "").length > n ? `${String(s).slice(0, n)}…` : String(s || ""));
 const serverUrl = () => String(state.settings.server || DEFAULTS.server).replace(/\/+$/, "");
-const gmgnWallet = (chain, address) => `https://gmgn.ai/${["sol", "robinhood", "base", "eth"].includes(chain) ? chain : "bsc"}/address/${address}`;
+const gmgnWallet = (chain, address) => `https://gmgn.ai/${["sol", "robinhood", "elysium", "base", "eth"].includes(chain) ? chain : "bsc"}/address/${address}`;
 const siteName = (address) => {
   const h = state.data && (state.data.holders || []).find((x) => x.address === address);
   if (h && h.name) return { name: h.name, src: "GMGN" };
@@ -75,6 +75,29 @@ async function loadSettings() {
   $("set-auto").checked = state.settings.auto !== false;
   $("set-badges").checked = state.settings.badges !== false;
   if ($("set-panelmode")) { $("set-panelmode").value = state.settings.panelMode === "float" ? "float" : "side"; panelModeHint(); }
+  applyTheme(state.settings.theme);
+}
+const THEMES = ["system", "light", "dark"];
+const THEME_TEXT = { system: "跟系统", light: "白色", dark: "黑色" };
+const themeOf = (t) => (THEMES.includes(t) ? t : "system");
+function applyTheme(t) {
+  t = themeOf(t);
+  state.settings.theme = t;
+  const root = document.documentElement;
+  if (t === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", t);
+  try { localStorage.setItem("wl-theme", t); } catch (_) {  }
+  const btn = $("btn-theme");
+  if (btn) {
+    const next = THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
+    btn.dataset.pref = t;
+    btn.title = `外观：${THEME_TEXT[t]}（点一下改${THEME_TEXT[next]}）`;
+    btn.setAttribute("aria-label", `外观：${THEME_TEXT[t]}`);
+  }
+  if ($("set-theme")) $("set-theme").value = t;
+}
+async function setTheme(t) {
+  applyTheme(t);
+  await saveSetting("theme", themeOf(t));
 }
 function panelModeHint() {
   const el = $("panelmode-hint"); if (!el) return;
@@ -361,7 +384,7 @@ async function pumpGrab() {
   const p = state.page;
   const key = platKey();
   state.plat.busy = "pump";
-  setPlatMsg("pump", "读 pump.fun 持有人中…（没开 pump.fun 页会在背景开一页，读完关掉）");
+  setPlatMsg("pump", "读 pump.fun 页上的持有者表格中…（没开这颗币的 pump.fun 页会在背景开一页，读完关掉；背景页载不出表格时会切过去几秒再切回来）");
   const g = await send({ type: "wl-pump-grab", chain: p.chain, ca: p.ca, cutoff: pumpCutoff() });
   if (platKey() !== key) return;
   if (!g || g.ok === false) { state.plat.busy = ""; setPlatMsg("pump", (g && g.error) || "读 pump.fun 失败", true); return; }
@@ -973,6 +996,17 @@ function bind() {
   $("set-auto").addEventListener("change", (e) => saveSetting("auto", e.target.checked));
   $("set-badges").addEventListener("change", (e) => saveSetting("badges", e.target.checked));
   if ($("set-panelmode")) $("set-panelmode").addEventListener("change", async (e) => { await saveSetting("panelMode", e.target.value === "float" ? "float" : "side"); panelModeHint(); });
+  $("btn-theme").addEventListener("click", () => {
+    const t = THEMES[(THEMES.indexOf(themeOf(state.settings.theme)) + 1) % THEMES.length];
+    setTheme(t);
+    toast(`外观：${THEME_TEXT[t]}${t === "system" ? "（照 Chrome 的外观模式）" : ""}`);
+  });
+  $("set-theme").addEventListener("change", (e) => setTheme(e.target.value));
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.theme && themeOf(changes.theme.newValue) !== state.settings.theme) applyTheme(changes.theme.newValue);
+    });
+  } catch (_) {  }
   $("btn-test").addEventListener("click", async () => {
     $("set-msg").textContent = "测试中";
     const r = await ping();

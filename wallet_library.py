@@ -89,12 +89,14 @@ RULES: list[dict[str, str]] = [
     {"id": "long_pnl", "group": "follow", "label": "长期获利", "rule": f"GMGN 30 天已实现盈利 ≥ ${LONG_PNL_USD:,}（快到清理日、不到 {QUIET_TEXT} 的钱包会自动补查）"},
     {"id": "early_profit", "group": "follow", "label": "早期高盈利", "rule": f"开盘后 {EARLY_PROFIT_SECONDS // 60} 分钟内进场，且该 CA 总盈利 ≥ ${EARLY_PROFIT_USD:,} 或 ROI ≥ {EARLY_PROFIT_ROI}%"},
     {"id": "long_hold_big", "group": "follow", "label": "长抱大赚", "rule": "持有 ≥ 24 小时，且该 CA 总盈利 ≥ $10,000"},
+    {"id": "upstream", "group": "follow", "label": "上游",
+     "rule": "你在查地址页按「找上游」勾选加进来的：在某个会赚钱的钱包 ≥2 颗赚钱的币，都比他早 10 秒～30 分钟买。只代表买的时间在前面，不代表是同一个人、也不代表他真的在跟"},
     *[{"id": tier_id(v), "group": "follow", "label": f"赚{tier_money(v)}+",
        "rule": f"总体盈利 ≥ {tier_money(v)}（跟清理用同一个数字：库里每颗币盈亏加总、GMGN 30 天已实现、GMGN 历史总盈利、平台战绩取最高，"
                f"BSC、RH 合起来或任一条链单独都算；pump.fun 用户算过帐号总盈亏的以它为准）。只标最高一级"} for v in reversed(PNL_TIERS)],
     {"id": "creator", "group": "avoid", "label": "开发者", "rule": "GMGN 标这个钱包是该币的创建者（creator）：发币的人自己的钱包"},
     {"id": "bundle_repeat", "group": "avoid", "label": "反复捆绑",
-     "rule": f"在 ≥{BUNDLE_REPEAT_CAS} 颗不同的币，都跟其他早期地址由同一个非交易所地址出资（同源资金）；只有一颗币的只标「同源资金」当参考。BSC、Robinhood 同一个 0x 地址合起来算"},
+     "rule": f"在 ≥{BUNDLE_REPEAT_CAS} 颗不同的币，都跟其他早期地址由同一个非交易所地址出资，或同区块买入＋同交易所出金（同源资金）；只有一颗币的只标「同源资金」当参考。BSC、Robinhood 同一个 0x 地址合起来算"},
     {"id": "launch_insider", "group": "avoid", "label": "开盘秒进常拿高倍",
      "rule": f"≥{LAUNCH_MIN_CAS} 颗不同的币都在开盘后 {LAUNCH_SECONDS} 秒内进场、而且赚到 ≥{LAUNCH_X} 倍（含还没卖的）：很早买、倍数高、而且常常这样。查 CA 的纪录和挖掘纪录合起来算，BSC、Robinhood 同一个 0x 地址合起来算"},
     {"id": "dealer", "group": "avoid", "label": "庄家（你标的）", "rule": "你在插件卡片上按「庄家」标的，不是自动判定"},
@@ -103,7 +105,7 @@ RULES: list[dict[str, str]] = [
     {"id": "insider", "group": "ref", "label": "疑似内部",
      "rule": "GMGN 该币标签含 dev_team / insider / rat_trader，或开盘后 60 秒内进场且持仓 ≥ 5%。只当参考：GMGN 这几个标签是算法猜的，只发生一次也说明不了什么"},
     {"id": "bundle_member", "group": "ref", "label": "同源资金",
-     "rule": "在某 CA 中，与至少 1 个其他早期地址由同一个非交易所地址提供主币／USD 稳定币。只有一颗币只当参考（常是同一个出金地址刚好碰在一起）；≥2 颗币才算「反复捆绑」（要避开）"},
+     "rule": "在某 CA 中，与至少 1 个其他早期地址由同一个非交易所地址提供主币／USD 稳定币；或同一区块一起买、买前同一段时间都从同一个交易所地址提币、而且都是新钱包（至少 3 个）。出资的是高频服务钱包（交易所热钱包等）或合约就不算，后来才查出来的旧纪录也会清掉。只有一颗币只当参考（常是同一个出金地址刚好碰在一起）；≥2 颗币才算「反复捆绑」（要避开）"},
     {"id": "sniper", "group": "ref", "label": "狙击手", "rule": "GMGN 标 sniper（开池后最早几个区块买入；还没卖就是卖压）。只当参考：GMGN 算法判定、没公布门槛"},
     {"id": "kol", "group": "ref", "label": "KOL", "rule": "GMGN 回传 twitter_username，或 GMGN 标签含 kol / renowned"},
     {"id": "fomo_user", "group": "ref", "label": "FOMO 用户", "rule": "某 CA 的 GMGN 前 100 持仓中，持有数量与 FOMO 帐号相差 ≤1 颗，且只对上这一个地址"},
@@ -116,14 +118,15 @@ RULES: list[dict[str, str]] = [
 RULE_LABELS = {rule["id"]: rule["label"] for rule in RULES}
 LABEL_GROUP = {rule["id"]: rule["group"] for rule in RULES}
 FLAGGED = {"creator", "bundle_repeat", "launch_insider", "dealer", "insider", "bundle_member", "early_profit", "smart_money", "long_hold_big", "long_pnl", "fresh_gold", "paper_gold",
-           "gold_regular", "top_seller", "diamond"}
+           "gold_regular", "top_seller", "diamond", "upstream"}
 HIDDEN_LABELS = {"gmgn_bundler", "profit_1k"}
 TAG_LABELS = {"smart_degen": "gmgn_smart", "sniper": "sniper", "kol": "kol", "renowned": "kol",
               "whale": "whale", "top_holder": "top_holder", "bluechip_owner": "bluechip", "transfer_in": "transfer_in",
               **{tag: "insider" for tag in INSIDER_TAGS}, "creator": "creator"}
 PLATFORM_LABEL = {"FOMO": "fomo_user", "pump.fun": "pump_user"}
-LIB_CHAIN = {"bsc": "BSC", "bnb": "BSC", "sol": "Solana", "solana": "Solana", "robinhood": "Robinhood"}
-GMGN_SLUG = {"BSC": "bsc", "Solana": "sol", "Robinhood": "robinhood", "ETH": "eth", "Base": "base"}
+LIB_CHAIN = {"bsc": "BSC", "bnb": "BSC", "sol": "Solana", "solana": "Solana", "robinhood": "Robinhood", "elysium": "Elysium"}
+GMGN_SLUG = {"BSC": "bsc", "Solana": "sol", "Robinhood": "robinhood", "Elysium": "elysium", "ETH": "eth", "Base": "base"}
+EVM_LIB = ("BSC", "Robinhood", "Elysium")
 PLATFORM_SOURCE = "GMGN 前 100 持仓"
 WRITER_SCAN, WRITER_PLATFORM = "CA 扫描", "平台比对"
 QUIET_SINCE = cfg('QUIET_SINCE', 0)
@@ -145,7 +148,7 @@ PLAT_ACCT_RULE = ("pump.fun 帐号总盈亏＝pump.fun 自己算的每颗交易�
                   "在 pump.fun 页按「盈利」书签时更新；照钱包地址查 pump.fun 帐号，帐号改过名的照收，钱包库记的名称更正成 pump.fun 现在的名称")
 PLAT_RULE = "平台用户的盈亏以 FOMO／pump.fun 自己算的为准；平台没给时，只有 GMGN 没标 transfer_in（转入）才用 GMGN 的数字"
 LABELS_VERSION = "2"
-KEEP_LABELS = {"creator", "bundle_repeat", "launch_insider", "insider", "bundle_member", "sniper", "fomo_user", "pump_user", "gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold"}
+KEEP_LABELS = {"creator", "bundle_repeat", "launch_insider", "insider", "bundle_member", "sniper", "fomo_user", "pump_user", "gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold", "upstream"}
 KEEP_GMGN_TAGS = {"sniper", *INSIDER_TAGS}
 QUIET_RULE = (f"总体盈利不到 ${QUIET_PNL_USD:,} 就不留：库里每颗币的盈亏加总、FOMO／pump.fun 平台战绩、GMGN 30 天已实现盈利、GMGN 历史总盈利（按「更新盈亏」查过的），四个都不到 ${QUIET_PNL_USD:,}"
               f"（同一个 0x 地址在 BSC、Robinhood 合起来算；任一条链单独达标也算，另一条链的亏损不会拖累）。"
@@ -226,17 +229,22 @@ CREATE TABLE IF NOT EXISTS fomo_board_pnl (
 CREATE INDEX IF NOT EXISTS idx_rel_src ON relations(chain, src);
 CREATE INDEX IF NOT EXISTS idx_rel_dst ON relations(chain, dst);
 CREATE INDEX IF NOT EXISTS idx_app_ca ON appearances(chain, ca);
--- BSC 和 Robinhood 都是 EVM，同一个 0x 地址是同一个钱包：新进库的一边如果还没有你的标注，就带上另一边的手动标签／移除的自动标签／备注
-CREATE TRIGGER IF NOT EXISTS wallets_evm_share_notes_v1 AFTER INSERT ON wallets
-WHEN NEW.chain IN ('BSC', 'Robinhood') AND COALESCE(NEW.manual_labels, '[]') IN ('', '[]')
+-- BSC、Robinhood、Elysium 都是 EVM，同一个 0x 地址是同一个钱包：新进库的一边如果还没有你的标注，就带上另一边的手动标签／移除的自动标签／备注
+-- （v2：另一边可能有两列，有标注的那列优先、再看最近更新；三个字段都从同一列拿）
+DROP TRIGGER IF EXISTS wallets_evm_share_notes_v1;
+CREATE TRIGGER IF NOT EXISTS wallets_evm_share_notes_v2 AFTER INSERT ON wallets
+WHEN NEW.chain IN ('BSC', 'Robinhood', 'Elysium') AND COALESCE(NEW.manual_labels, '[]') IN ('', '[]')
      AND COALESCE(NEW.removed_labels, '[]') IN ('', '[]') AND COALESCE(NEW.note, '') = ''
 BEGIN
   UPDATE wallets SET
-    manual_labels = (SELECT s.manual_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood') AND s.chain <> NEW.chain),
-    removed_labels = (SELECT s.removed_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood') AND s.chain <> NEW.chain),
-    note = (SELECT s.note FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood') AND s.chain <> NEW.chain)
+    manual_labels = (SELECT s.manual_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+                     ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1),
+    removed_labels = (SELECT s.removed_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+                      ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1),
+    note = (SELECT s.note FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+            ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1)
   WHERE chain = NEW.chain AND address = NEW.address
-    AND EXISTS (SELECT 1 FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood') AND s.chain <> NEW.chain
+    AND EXISTS (SELECT 1 FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
                 AND (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> ''));
 END;
 """
@@ -310,8 +318,9 @@ def gmgn_overall_ok(pf_buys: Any, apps: list[Any]) -> bool:
 
 
 def same_wallet_sql(t: str) -> str:
-    return (f"p.chain IN ({t}.chain, CASE {t}.chain WHEN 'BSC' THEN 'Robinhood' WHEN 'Robinhood' THEN 'BSC' ELSE {t}.chain END) "
-            f"AND p.address={t}.address")
+    evm = ", ".join(f"'{c}'" for c in EVM_LIB)
+    others = ", ".join(f"CASE WHEN {t}.chain IN ({evm}) THEN '{c}' ELSE {t}.chain END" for c in EVM_LIB)
+    return f"p.chain IN ({t}.chain, {others}) AND p.address={t}.address"
 
 
 EFFECTIVE_TOTAL_SQL = ("CASE WHEN EXISTS (SELECT 1 FROM platform_names p WHERE " + same_wallet_sql("a") + ") "
@@ -777,6 +786,9 @@ def recompute_labels(conn: sqlite3.Connection, chain: str, address: str, sibling
         early_profit_cas += "early_profit" in flags
         gold_cas += is_early_gold(app, token)
     labels |= pattern_labels(conn, chain, address)
+    if _has_table(conn, "upstream_links") and conn.execute(
+            f"SELECT 1 FROM upstream_links WHERE address=? AND chain IN ({','.join('?' * len(pchains))}) LIMIT 1", (address, *pchains)).fetchone():
+        labels.add("upstream")
     if early_profit_cas >= 2:
         labels.add("smart_money")
     if gold_cas >= GOLD_REGULAR_MIN:
@@ -933,6 +945,7 @@ def ingest(payload: dict[str, Any]) -> dict[str, Any]:
                          "ON CONFLICT(chain, ca) DO UPDATE SET symbol=excluded.symbol, open_ts=excluded.open_ts, queried_at=excluded.queried_at, data_note=excluded.data_note, "
                          "written_at=excluded.written_at, written_by=excluded.written_by",
                          (chain, ca, str(payload.get("symbol") or ""), num(payload.get("openTs")), now, str(payload.get("dataNote") or ""), now, WRITER_SCAN))
+            service = {r[0] for r in conn.execute("SELECT address FROM service_wallets WHERE chain=? AND service=1", (chain,))}
             for w in wallets:
                 address = norm(chain, w.get("address"))
                 if not address:
@@ -949,7 +962,7 @@ def ingest(payload: dict[str, Any]) -> dict[str, Any]:
                     1 if w.get("stillHolding") else 0, num(w.get("buyUsd")), num(w.get("sellUsd")), num(w.get("realized")),
                     num(w.get("unrealized")), num(w.get("total")), num(w.get("roi")), num(w.get("holdingPct")),
                     num(w.get("earlyRank")), num(w.get("topProfitRank")), json.dumps([str(t) for t in (w.get("gmgnTags") or [])]),
-                    str(w.get("cluster") or ""), str(w.get("source") or "")))
+                    _keep_cluster(w.get("cluster"), chain, service), str(w.get("source") or "")))
             for rel in relations:
                 src, dst = norm(chain, rel.get("src")), norm(chain, rel.get("dst"))
                 if not src or not dst or src == dst:
@@ -1147,10 +1160,10 @@ def token_summary(payload: dict[str, Any]) -> dict[str, Any]:
             "note": f"标签是钱包整体的，可能来自别颗币；总体盈利不到 {QUIET_TEXT} 的钱包在钱包库预设隐藏。"}
 
 
-ADDRESS_RE = {"BSC": re.compile(r"^0x[0-9a-f]{40}$"), "Robinhood": re.compile(r"^0x[0-9a-f]{40}$"),
+ADDRESS_RE = {"BSC": re.compile(r"^0x[0-9a-f]{40}$"), "Robinhood": re.compile(r"^0x[0-9a-f]{40}$"), "Elysium": re.compile(r"^0x[0-9a-f]{40}$"),
               "Solana": re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")}
 REVIEW_SOURCE = "你确认的关联"
-EVM_CHAINS = ("BSC", "Robinhood")
+EVM_CHAINS = EVM_LIB
 
 
 def lib_chain(chain: Any) -> str:
@@ -1182,7 +1195,7 @@ def _ensure_wallet(conn: sqlite3.Connection, chain: str, address: str, now: int)
 def update_wallet(payload: dict[str, Any]) -> dict[str, Any]:
     chain = lib_chain(payload.get("chain"))
     if not chain:
-        raise ValueError("钱包库只收 BSC、Solana、Robinhood 的地址")
+        raise ValueError("钱包库只收 BSC、Solana、Robinhood、Elysium 的地址")
     address = norm(chain, payload.get("address"))
     clean = lambda values: [str(v).strip()[:40] for v in (values or []) if str(v).strip()][:20]
     now = int(time.time())
@@ -1224,7 +1237,7 @@ def review_link(payload: dict[str, Any]) -> dict[str, Any]:
 
     chain = lib_chain(payload.get("chain"))
     if not chain:
-        raise ValueError("钱包库只收 BSC、Solana、Robinhood 的地址")
+        raise ValueError("钱包库只收 BSC、Solana、Robinhood、Elysium 的地址")
     address = norm(chain, payload.get("address"))
     kind = str(payload.get("kind") or "")
     if kind not in {"group", "wallet"}:
@@ -1525,7 +1538,7 @@ KEEP_REASON = {"mark": "你标过的", "sm": "聪明钱追踪中", "named": "有
                "platform": "FOMO／pump.fun 用户"}
 KEEP_LABEL_REASON = {"creator": "avoid", "bundle_repeat": "avoid", "launch_insider": "avoid",
                      "insider": "flag", "bundle_member": "flag", "sniper": "flag", "fomo_user": "platform", "pump_user": "platform",
-                     "gold_regular": "gold", "fresh_gold": "gold", "top_seller": "gold", "diamond": "gold", "paper_gold": "gold"}
+                     "gold_regular": "gold", "fresh_gold": "gold", "top_seller": "gold", "diamond": "gold", "paper_gold": "gold", "upstream": "mark"}
 assert set(KEEP_LABEL_REASON) == KEEP_LABELS
 
 
@@ -1596,7 +1609,7 @@ def quiet_wallets(conn: sqlite3.Connection) -> dict[tuple[str, str], int | None]
     return out
 
 
-CLEANUP_SCOPES = {"": "全部", "Solana": "Solana", "EVM": "BSC／Robinhood"}
+CLEANUP_SCOPES = {"": "全部", "Solana": "Solana", "EVM": "BSC／Robinhood／Elysium"}
 CLEANUP_KEEP_ORDER = ("mark", "sm", "named", "avoid", "gold", "platform")
 
 
@@ -1878,6 +1891,7 @@ RELATION_DUST = {"BNB": 0.001, "ETH": 0.0003, "主币": 0.0003, "SOL": 0.003,
                  "USDT": 1.0, "USDC": 1.0, "USD1": 1.0, "BUSD": 1.0, "FDUSD": 1.0}
 SERVICE_RPC = {"BSC": ("https://bsc-rpc.publicnode.com", "https://rpc-bsc.48.club"),
                "Robinhood": ("https://robinhood-rpc.publicnode.com", "https://rpc.mainnet.chain.robinhood.com"),
+               "Elysium": ("https://rpc.elysium.kinetiq.xyz",),
                "Solana": ("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com")}
 SERVICE_SCHEMA = """CREATE TABLE IF NOT EXISTS service_wallets (
   chain TEXT NOT NULL, address TEXT NOT NULL, service INTEGER DEFAULT 0, sent INTEGER, span_h REAL, note TEXT DEFAULT '',
@@ -1885,7 +1899,8 @@ SERVICE_SCHEMA = """CREATE TABLE IF NOT EXISTS service_wallets (
 )"""
 RELATION_RULE = (f"资金关联照样存、照样列，但这几种不拿来把钱包连在一起：交易所等公开实体（GMGN 标注）；"
                  f"仿冒地址（跟钱包真正的往来对象前后几码一样、转灰尘骗人拷贝的投毒地址）；"
-                 f"高频服务钱包（不在钱包库，EVM 送出 ≥ {SERVICE_EVM_SENT:,} 笔，或 SOL 最近 1,000 笔在 {SERVICE_SOL_HOURS} 小时内）；"
+                 f"高频服务钱包（EVM 送出 ≥ {SERVICE_EVM_SENT:,} 笔，或 SOL 最近 1,000 笔在 {SERVICE_SOL_HOURS} 小时内；在钱包库里也算，你命名或标过的除外）；"
+                 f"合约地址（交易路由、池子、平台合约：转出的钱多半是卖出回款；在钱包库里也算）；"
                  f"灰尘转帐（主币约不到 $1、稳定币不到 $1）；共同上游另外要给 ≤ {FUNDER_MAX} 个钱包。")
 
 
@@ -1911,8 +1926,8 @@ def relation_noise(conn: sqlite3.Connection, chain: str, src: str, asset: Any, a
     limit, value = RELATION_DUST.get(str(asset or "")), num(amount)
     if limit is not None and value is not None and value < limit:
         return "灰尘转帐"
-    row = conn.execute("SELECT sent, span_h FROM service_wallets WHERE chain=? AND address=? AND service=1", (chain, src)).fetchone()
-    return service_note(chain, row["sent"], row["span_h"]) if row else ""
+    row = conn.execute("SELECT sent, span_h, note FROM service_wallets WHERE chain=? AND address=? AND service=1", (chain, src)).fetchone()
+    return (row["note"] or service_note(chain, row["sent"], row["span_h"])) if row else ""
 
 
 def funder_fanout(conn: sqlite3.Connection, chain: str, src: str) -> int:
@@ -1937,14 +1952,47 @@ def _rpc(chain: str, method: str, params: list[Any]) -> Any:
     raise RuntimeError(f"{chain} 节点查不到：{last}")
 
 
-def check_service(chain: str, address: str) -> tuple[int, int | None, float | None]:
+CONTRACT_NOTE = "合约地址（交易路由、池子或平台合约；转出的钱多半是卖出回款）"
+CONTRACT_SINCE_KEY = "funders:contract-since"
+CONTRACT_DONE_KEY = "funders:contract-done"
+LIB_HF_KEY = "funders:lib-hf-reset"
+LIB_NOTE = "钱包库内的钱包"
+SYNC_CLUSTER = "sync:"
+PURGE_CLUSTER_KEY = "clusters:service-purge"
+FUNDER_KINDS_LIVE = 12
+
+
+def is_contract(chain: str, address: str) -> bool:
+    if chain == "Solana":
+        return False
+    code = str(_rpc(chain, "eth_getCode", [address, "latest"]) or "0x").lower()
+    if code in ("0x", "0x0") or re.fullmatch(r"0xef0100[0-9a-f]{40}", code):
+        return False
+    try:
+        owners = str(_rpc(chain, "eth_call", [{"to": address, "data": "0xa0e67e2b"}, "latest"]) or "")[2:]
+    except RuntimeError as exc:
+        if "revert" in str(exc).lower():
+            return True
+        raise
+    if len(owners) >= 192 and len(owners) % 64 == 0 and int(owners[:64], 16) == 32:
+        count = int(owners[64:128], 16)
+        if 1 <= count <= 50 and len(owners) == 128 + count * 64:
+            return False
+    return True
+
+
+def check_service(chain: str, address: str) -> tuple[int, int | None, float | None, str]:
     if chain == "Solana":
         sigs = _rpc(chain, "getSignaturesForAddress", [address, {"limit": 1000}]) or []
         times = [s.get("blockTime") for s in sigs if s.get("blockTime")]
         span = (max(times) - min(times)) / 3600 if len(times) > 1 else None
-        return (1 if len(sigs) >= 1000 and span is not None and span < SERVICE_SOL_HOURS else 0), len(sigs), span
+        service = 1 if len(sigs) >= 1000 and span is not None and span < SERVICE_SOL_HOURS else 0
+        return service, len(sigs), span, service_note(chain, len(sigs), span) if service else ""
+    if is_contract(chain, address):
+        return 1, None, None, CONTRACT_NOTE
     sent = int(_rpc(chain, "eth_getTransactionCount", [address, "latest"]), 16)
-    return (1 if sent >= SERVICE_EVM_SENT else 0), sent, None
+    service = 1 if sent >= SERVICE_EVM_SENT else 0
+    return service, sent, None, service_note(chain, sent, None) if service else ""
 
 
 SPOOF_EVM_CHARS = 6
@@ -2100,32 +2148,63 @@ def purge_spoofs(now: float | None = None, dry_run: bool = False) -> dict[str, A
 
 def classify_funders(limit: int = SERVICE_BATCH) -> dict[str, Any]:
     now = int(time.time())
+    full_cutoff = now - SERVICE_RECHECK
     with LOCK:
         conn = connect()
         try:
-            todo = conn.execute(
-                "SELECT r.chain, r.src, COUNT(DISTINCT r.dst) AS n FROM relations r WHERE r.rel_type='funding' AND r.public_entity=0 "
-                "AND NOT EXISTS (SELECT 1 FROM service_wallets sw WHERE sw.chain=r.chain AND sw.address=r.src AND sw.checked_at>?) "
-                "GROUP BY r.chain, r.src HAVING n>=2 ORDER BY n DESC LIMIT ?", (now - SERVICE_RECHECK, limit)).fetchall()
+            since = _state_get(conn, CONTRACT_SINCE_KEY)
+            if not isinstance(since, int):
+                since = now
+                _state_put(conn, CONTRACT_SINCE_KEY, since)
+                conn.commit()
+            if not _state_get(conn, LIB_HF_KEY):
+                conn.execute("UPDATE service_wallets SET checked_at=0 WHERE service=0 AND note=?", (LIB_NOTE,))
+                _state_put(conn, LIB_HF_KEY, now)
+                conn.commit()
+            done = set(_state_get(conn, CONTRACT_DONE_KEY) or [])
+            rows = conn.execute(
+                "SELECT r.chain, r.src, COUNT(DISTINCT r.dst) AS n, sw.checked_at AS checked FROM relations r "
+                "LEFT JOIN service_wallets sw ON sw.chain=r.chain AND sw.address=r.src WHERE r.rel_type='funding' AND r.public_entity=0 "
+                "GROUP BY r.chain, r.src HAVING n>=2 AND (checked IS NULL OR checked<=? OR checked<?) ORDER BY n DESC", (full_cutoff, since)).fetchall()
+            todo = [r for r in rows if r["checked"] is None or r["checked"] <= full_cutoff or f"{r['chain']}:{r['src']}" not in done][:limit]
             inlib = {(r["chain"], r["src"]) for r in todo if _rows_for(conn, r["chain"], r["src"])}
+            marked = {key for key in inlib if _user_marked(conn, *key)}
         finally:
             conn.close()
     found: list[tuple[Any, ...]] = []
-    failed = 0
+    newly_done: list[str] = []
+    failed = kept = 0
     for r in todo:
         chain, src = r["chain"], r["src"]
-        if (chain, src) in inlib:
-            found.append((chain, src, 0, None, None, "钱包库内的钱包", now))
-            continue
+        full = r["checked"] is None or r["checked"] <= full_cutoff
         if chain not in SERVICE_RPC:
+            if not full:
+                newly_done.append(f"{chain}:{src}")
+                kept += 1
+            elif (chain, src) in inlib:
+                found.append((chain, src, 0, None, None, "钱包库内的钱包", now))
             continue
         try:
-            service, sent, span = check_service(chain, src)
+            if not full:
+                if is_contract(chain, src):
+                    found.append((chain, src, 1, None, None, CONTRACT_NOTE, now))
+                else:
+                    kept += 1
+                newly_done.append(f"{chain}:{src}")
+            else:
+                found.append((chain, src, *funder_entry(chain, src, (chain, src) in inlib, (chain, src) in marked), now))
         except RuntimeError:
             failed += 1
             continue
-        found.append((chain, src, service, sent, span, service_note(chain, sent, span) if service else "", now))
         time.sleep(0.5 if chain == "Solana" else 0.1)
+    if newly_done:
+        with LOCK:
+            conn = connect()
+            try:
+                _state_put(conn, CONTRACT_DONE_KEY, sorted(set(_state_get(conn, CONTRACT_DONE_KEY) or []) | set(newly_done)))
+                conn.commit()
+            finally:
+                conn.close()
     if found:
         with LOCK:
             conn = connect()
@@ -2135,7 +2214,125 @@ def classify_funders(limit: int = SERVICE_BATCH) -> dict[str, Any]:
                 conn.commit()
             finally:
                 conn.close()
-    return {"ok": True, "checked": len(found), "service": sum(1 for f in found if f[2]), "failed": failed, "left": max(0, len(todo) - len(found))}
+    return {"ok": True, "checked": len(found) + kept, "service": sum(1 for f in found if f[2]), "contracts": sum(1 for f in found if f[5] == CONTRACT_NOTE),
+            "kept": kept, "failed": failed, "left": max(0, len(todo) - len(found) - kept)}
+
+
+def _user_marked(conn: sqlite3.Connection, chain: str, address: str) -> bool:
+    for row in _rows_for(conn, chain, address):
+        if str(row["name"] or "").strip() or loads(row["manual_labels"]):
+            return True
+    return bool(_has_table(conn, "user_labels") and conn.execute("SELECT 1 FROM user_labels WHERE address=?", (norm("", address),)).fetchone())
+
+
+def funder_entry(chain: str, src: str, inlib: bool, marked: bool) -> tuple[int, int | None, float | None, str]:
+    if marked:
+        return (1, None, None, CONTRACT_NOTE) if is_contract(chain, src) else (0, None, None, LIB_NOTE)
+    service, sent, span, note = check_service(chain, src)
+    if service and inlib and note != CONTRACT_NOTE:
+        note = note[:-1] + "；在钱包库）" if note.endswith("）") else note + "（在钱包库）"
+    elif not service and inlib:
+        note = LIB_NOTE
+    return service, sent, span, note
+
+
+def funder_kinds(payload: dict[str, Any]) -> dict[str, Any]:
+    chain = str(payload.get("chain") or "")
+    addresses = list(dict.fromkeys(norm(chain, str(a)) for a in (payload.get("addresses") or [])[:40] if a))
+    now = int(time.time())
+    with LOCK:
+        conn = connect()
+        try:
+            cached: dict[str, dict[str, Any]] = {}
+            for a in addresses:
+                row = conn.execute("SELECT service, sent, span_h, note FROM service_wallets WHERE chain=? AND address=? AND checked_at>?",
+                                   (chain, a, now - SERVICE_RECHECK)).fetchone()
+                if row:
+                    cached[a] = dict(row)
+            inlib = {a for a in addresses if _rows_for(conn, chain, a)}
+            marked = {a for a in inlib if _user_marked(conn, chain, a)}
+        finally:
+            conn.close()
+    fresh: list[tuple[Any, ...]] = []
+    failed = 0
+    for a in addresses:
+        if a in cached or chain not in SERVICE_RPC or len(fresh) + failed >= FUNDER_KINDS_LIVE:
+            continue
+        try:
+            entry = funder_entry(chain, a, a in inlib, a in marked)
+        except RuntimeError:
+            failed += 1
+            continue
+        fresh.append((chain, a, *entry, now))
+        cached[a] = {"service": entry[0], "sent": entry[1], "span_h": entry[2], "note": entry[3]}
+        time.sleep(0.5 if chain == "Solana" else 0.1)
+    if fresh:
+        with LOCK:
+            conn = connect()
+            try:
+                conn.executemany("INSERT OR REPLACE INTO service_wallets VALUES (?,?,?,?,?,?,?)", fresh)
+                conn.commit()
+            finally:
+                conn.close()
+    kinds = {a: {"kind": "contract" if r["note"] == CONTRACT_NOTE else "service", "note": r["note"] or service_note(chain, r["sent"], r["span_h"])}
+             for a, r in cached.items() if r["service"]}
+    return {"ok": True, "kinds": kinds, "known": len(cached) - len(fresh), "live": len(fresh), "failed": failed, "unchecked": len(addresses) - len(cached)}
+
+
+def cluster_source(cluster: Any) -> tuple[str, bool]:
+    text = str(cluster or "")
+    rest = text.split(":", 1)[1] if ":" in text else ""
+    return (rest[len(SYNC_CLUSTER):], True) if rest.startswith(SYNC_CLUSTER) else (rest, False)
+
+
+def _keep_cluster(cluster: Any, chain: str, service: set[str]) -> str:
+    text = str(cluster or "")
+    src, sync = cluster_source(text)
+    return "" if text and not sync and norm(chain, src) in service else text
+
+
+def purge_service_clusters(now: float | None = None, dry_run: bool = False) -> dict[str, Any]:
+    now = int(now if now is not None else time.time())
+    with LOCK:
+        conn = connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            service = {(r[0], r[1]) for r in conn.execute("SELECT chain, address FROM service_wallets WHERE service=1")}
+            due = []
+            for r in conn.execute("SELECT chain, address, ca, symbol, cluster FROM appearances WHERE cluster<>''").fetchall():
+                src, sync = cluster_source(r["cluster"])
+                if not sync and (r["chain"], norm(r["chain"], src)) in service:
+                    due.append(dict(r))
+            keys = sorted({(d["chain"], d["address"]) for d in due})
+            result: dict[str, Any] = {"ok": True, "at": now, "rows": len(due), "wallets": len(keys), "archive": "", "dryRun": dry_run}
+            if dry_run or not due:
+                conn.rollback()
+                return result | ({"due": due} if dry_run else {})
+            ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+            path = ARCHIVE_DIR / f"service-clusters-{_local_time(now, '%Y%m%d-%H%M%S')}.json.gz"
+            blob = gzip.compress(json.dumps({"version": 1, "kind": "service-cluster", "at": now, "rule": RELATION_RULE, "rows": due}, ensure_ascii=False).encode("utf-8"))
+            tmp = path.with_suffix(".tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(blob)
+                fh.flush()
+                os.fsync(fh.fileno())
+            tmp.replace(path)
+            back = json.loads(gzip.decompress(path.read_bytes()).decode("utf-8"))
+            if len(back.get("rows") or []) != len(due):
+                raise RuntimeError("封存文件读回笔数不符，这次不清")
+            for d in due:
+                conn.execute("UPDATE appearances SET cluster='' WHERE chain=? AND address=? AND ca=?", (d["chain"], d["address"], d["ca"]))
+            for chain, address in keys:
+                recompute_labels(conn, chain, address)
+            result["archive"] = path.name
+            _state_put(conn, PURGE_CLUSTER_KEY, result)
+            conn.commit()
+            return result
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def relabel_if_stale() -> int:
@@ -2574,7 +2771,7 @@ def _platform_handle(raw: Any, address: str) -> tuple[str, str]:
 
 
 def platform_names_add(chain: str, platform: str, items: list[dict[str, Any]], ca: str = "", rename: bool = False) -> dict[str, Any]:
-    if chain not in {"BSC", "Solana", "Robinhood"} or platform not in {"FOMO", "pump.fun"}:
+    if chain not in {"BSC", "Solana", "Robinhood", "Elysium"} or platform not in {"FOMO", "pump.fun"}:
         raise ValueError("平台名字的链或平台不对")
     now = int(time.time())
     ca = norm(chain, ca) if ca else ""

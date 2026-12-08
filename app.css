@@ -877,6 +877,13 @@ body[data-tab="review"] #window-seg, body[data-tab="review"] #filter-btn { displ
 .mine-fomo .hint { margin: 0; }
 .bm-link { display: inline-block; padding: 1px 8px; border: 1px dashed var(--muted); border-radius: 999px; color: var(--ink); cursor: grab; text-decoration: none; }
 .bm-link:hover { border-color: var(--gold); color: var(--gold); }
+.fomo-ext { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+.fomo-ext .hint { flex: 1 1 420px; color: var(--ink); }
+.fomo-ext-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.fomo-bm { margin: 0 0 8px; }
+.fomo-bm > summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.fomo-bm[open] > summary { margin-bottom: 6px; }
+.fomo-ext:not([hidden]) + .fomo-bm > summary { color: var(--muted); }
 .mine-progress { margin: 14px 0; }
 .bar { height: 4px; border-radius: 2px; background: var(--raised-2); overflow: hidden; }
 .bar span { display: block; width: 0; height: 100%; background: var(--gold); transition: width 400ms ease; }

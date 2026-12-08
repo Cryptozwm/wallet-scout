@@ -299,7 +299,7 @@ def _known_evm_handles() -> set[str]:
     with wallet_library.LOCK:
         conn = wallet_library.connect()
         try:
-            return {str(r[0]).lower() for r in conn.execute("SELECT handle FROM platform_names WHERE platform='FOMO' AND chain IN ('BSC','Robinhood')")}
+            return {str(r[0]).lower() for r in conn.execute("SELECT handle FROM platform_names WHERE platform='FOMO' AND chain IN ('BSC','Robinhood','Elysium')")}
         finally:
             conn.close()
 
@@ -423,7 +423,7 @@ def _bind(picked: list[dict[str, Any]]) -> None:
         conn = wallet_library.connect()
         try:
             for r in rows:
-                chains = ("Solana",) if r["chain"] == "Solana" else ("BSC", "Robinhood")
+                chains = ("Solana",) if r["chain"] == "Solana" else wallet_library.EVM_CHAINS
                 q = ",".join("?" * len(chains))
                 r["inLibrary"] = bool(conn.execute(f"SELECT 1 FROM wallets WHERE chain IN ({q}) AND address=?", (*chains, r["address"])).fetchone()) and not r["libNew"]
                 kept = [x[0] for x in conn.execute("SELECT handle FROM platform_names WHERE chain=? AND address=? AND platform='FOMO'", (r["chain"], r["address"]))]

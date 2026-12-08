@@ -86,7 +86,7 @@
         for (const row of document.querySelectorAll("tbody tr")) {
           const links = [...row.querySelectorAll('a[href*="/address/"]')];
           const href = links.length ? links[0].getAttribute("href") : "";
-          const m = href.match(/\/address\/[a-z]+\/(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})/);
+          const m = href.match(/\/address\/[a-z]+\/(?:[0-9A-Za-z]+_)?(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})/);
           if (!m) continue;
           const name = links.find((a) => a.getAttribute("href") === href && !a.querySelector("img") && !/^\d*$/.test(a.textContent.trim()));
           out.push({ address: WLCA.norm(m[1]), row, place: (name && name.parentElement) || links[0], site: name ? siteText(name) : "" });

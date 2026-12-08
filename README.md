@@ -1,6 +1,6 @@
 # Wallet Scout
 
-本地运行的 meme 币钱包研究台，支持 BSC、Solana 和 Robinhood Chain。
+本地运行的 meme 币钱包研究台，支持 BSC、Solana、Robinhood Chain 和 Elysium。
 贴上钱包地址或合约地址（CA），就能看到谁早期买进、谁跟谁有资金关联、谁真的赚到钱。
 可以建立自己的钱包库、实时跟踪聪明钱，也能在 GMGN、DeBot、Ave 的代币页面上看到自己的标签。
 

@@ -7,7 +7,8 @@ FOMO_NETWORK = {"bsc": 56, "sol": 1399811149, "robinhood": 4663}
 FOMO_NETWORK_NAME = {56: "BSC", 1399811149: "Solana", 4663: "Robinhood Chain"}
 PUMP_CHAINS = {"sol", "bsc", "robinhood"}
 CHAIN_ALIAS = {"bnb": "bsc", "solana": "sol", "rh": "robinhood"}
-EXPLORER = {"bsc": "https://bscscan.com/address/", "sol": "https://solscan.io/account/", "robinhood": "https://gmgn.ai/robinhood/address/"}
+EXPLORER = {"bsc": "https://bscscan.com/address/", "sol": "https://solscan.io/account/", "robinhood": "https://gmgn.ai/robinhood/address/",
+            "elysium": "https://gmgn.ai/elysium/address/"}
 TOL = 1.0
 
 

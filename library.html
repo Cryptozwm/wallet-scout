@@ -31,7 +31,7 @@
     <main class="page" id="library-root">
       <form class="lib-toolbar" id="library-search">
         <label class="field grow">搜索<input id="library-q" type="search" autocomplete="off" placeholder="地址、名称、X、CA、代币或备注"></label>
-        <label class="field">链<select id="library-chain"><option value="">全部</option><option>Solana</option><option>BSC</option><option>ETH</option><option>Base</option><option>Arbitrum</option><option>Robinhood</option></select></label>
+        <label class="field">链<select id="library-chain"><option value="">全部</option><option>Solana</option><option>BSC</option><option>ETH</option><option>Base</option><option>Arbitrum</option><option>Elysium</option><option>Robinhood</option></select></label>
         <label class="field">标签<select id="library-label"><option value="">全部</option></select></label>
         <button class="btn btn-primary" type="submit">搜索</button>
         <label class="select-wrap lib-quiet-toggle"><input type="checkbox" id="library-show-quiet"> 显示低盈利的钱包</label>
@@ -181,9 +181,9 @@
         <div class="seg" id="cleanup-scope" role="group" aria-label="链">
           <button type="button" data-scope="" aria-pressed="true">全部</button>
           <button type="button" data-scope="Solana" aria-pressed="false">Solana</button>
-          <button type="button" data-scope="EVM" aria-pressed="false">BSC／Robinhood</button>
+          <button type="button" data-scope="EVM" aria-pressed="false">BSC／Robinhood／Elysium</button>
         </div>
-        <p class="sheet-note">同一个 0x 地址在 BSC、Robinhood 是同一个钱包，要删就两边一起删。</p>
+        <p class="sheet-note">同一个 0x 地址在 BSC、Robinhood、Elysium 是同一个钱包，要删就几条链一起删。</p>
       </div>
       <div class="sheet-group">
         <h3>另外</h3>
@@ -204,8 +204,8 @@
 
   <script src="./jszip.min.js?v=3.10.1"></script>
   <script src="./shell.js?v=20261111-card"></script>
-  <script src="./wallet-investigator.js?v=20261112-libtools"></script>
+  <script src="./wallet-investigator.js?v=20261201-oldfix"></script>
   <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./library-page.js?v=20261114-fomoall"></script>
+  <script src="./library-page.js?v=20261201-elysium"></script>
 </body>
 </html>

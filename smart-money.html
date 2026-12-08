@@ -8,7 +8,7 @@
   <link rel="icon" href="data:,">
   <title>聪明钱｜MEME 钱包侦查</title>
   <script src="./theme-boot.js?v=20261025-ui"></script>
-  <link rel="stylesheet" href="./app.css?v=20261112-names">
+  <link rel="stylesheet" href="./app.css?v=20261128-fomohot">
 </head>
 <body data-page="smart" data-tab="signals">
   <nav class="rail" aria-label="主要功能">
@@ -57,6 +57,7 @@
             <button type="button" data-chain="bsc" aria-pressed="false">BSC</button>
             <button type="button" data-chain="sol" aria-pressed="false">SOL</button>
             <button type="button" data-chain="robinhood" aria-pressed="false">RH</button>
+            <button type="button" data-chain="elysium" aria-pressed="false">Elysium</button>
           </div>
           <div class="seg" id="window-seg" role="group" aria-label="时间窗">
             <button type="button" data-window="900" aria-pressed="false">15 分</button>
@@ -162,23 +163,34 @@
             <button type="button" data-mchain="bsc" aria-pressed="true">BSC</button>
             <button type="button" data-mchain="sol" aria-pressed="false">SOL</button>
             <button type="button" data-mchain="robinhood" aria-pressed="false">RH</button>
+            <button type="button" data-mchain="elysium" aria-pressed="false">Elysium</button>
           </div>
           <div class="seg" id="mine-src-seg" role="group" aria-label="挖哪些币">
             <button type="button" data-msrc="auto" aria-pressed="true">排行＋热门</button>
             <button type="button" data-msrc="pump" aria-pressed="false">pump.fun 热门</button>
             <button type="button" data-msrc="fomo" aria-pressed="false">FOMO 热门</button>
           </div>
-          <label class="rv-toggle" id="mine-all-wrap" title="打开后按「开始挖掘」会把 BSC、SOL、RH 依序挖完，选的链先挖；指定几颗币时只挖选的链" hidden>三条链一起挖<button type="button" class="toggle" id="mine-all" aria-pressed="true" aria-label="三条链一起挖"></button></label>
+          <label class="rv-toggle" id="mine-all-wrap" title="打开后按「开始挖掘」会把 BSC、SOL、RH、Elysium 依序挖完，选的链先挖；指定几颗币时只挖选的链；pump.fun 热门没有 Elysium" hidden>全部链一起挖<button type="button" class="toggle" id="mine-all" aria-pressed="true" aria-label="全部链一起挖"></button></label>
           <button id="mine-btn" class="btn btn-primary" type="button">开始挖掘</button>
           <span id="mine-note" class="hint"></span>
         </div>
         <div id="mine-fomo" class="mine-fomo" hidden>
+          <div id="fomo-ext" class="fomo-ext" hidden>
+            <p id="fomo-ext-how" class="hint">按「开始挖掘」时，插件会自己切到 FOMO 页几秒，点「代币 → 热门」把清单读下来，再切回这里、顺便抓每颗币的 FOMO 持有人（约 1～2 分钟），抓完接着挖。15 分钟内抓过的清单直接用。</p>
+            <div class="fomo-ext-acts">
+              <button type="button" class="btn btn-sm" id="fomo-ext-grab">重抓 FOMO 热门</button>
+              <button type="button" class="btn btn-sm" id="fomo-ext-board" hidden>读 FOMO 排行榜绑名字</button>
+            </div>
+          </div>
+          <details id="fomo-bm" class="fomo-bm" open>
+          <summary>用书签抓（没装插件时）</summary>
           <ol class="fomo-steps">
             <li>把 <a id="fomo-hot-bm" class="bm-link">热门</a> 拖到书签列（第一次用才需要；书签列没出现就按 Ctrl+Shift+B）。</li>
             <li>打开任何一颗币的 <a href="https://fomo.family/" target="_blank" rel="noopener">FOMO 币页</a>，左边点「代币 → 热门」，再按书签列的「热门」。它会把清单卷一遍，把每颗币的 CA 拷贝起来。</li>
             <li>回到这里按 <button type="button" class="btn btn-sm btn-primary" id="fomo-hot-paste">从剪贴板粘贴</button>，或直接按 Ctrl+V，然后按「开始挖掘」。</li>
             <li>绑 FOMO 名字：在 FOMO 左边点「排行榜」再按「热门」，回来一样粘贴。会用每个人的前三大持仓找他的持仓地址、绑成他的 FOMO 名字（绑到的地址直接加进钱包库）：SOL 在链上用数量反查（几分钟）；BSC／RH 用 GMGN 前 100 持有人比数量（一颗币约 13 秒，最多 60 颗，要比较久，这页开着就好）。</li>
           </ol>
+          </details>
           <p id="fomo-hot-status" class="hint" aria-live="polite">还没粘贴 FOMO 热门。</p>
           <div id="fomo-board-box" hidden>
             <p id="fomo-board-status" class="hint" aria-live="polite"></p>
@@ -256,6 +268,6 @@
 
   <script src="./shell.js?v=20261025-annotate"></script>
   <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./smart-money.js?v=20261112-libjoin"></script>
+  <script src="./smart-money.js?v=20261201-elysium"></script>
 </body>
 </html>

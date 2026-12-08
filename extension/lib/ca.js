@@ -1,8 +1,8 @@
 (function (root) {
   "use strict";
   const ADDR = "(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})";
-  const CHAIN = { bsc: "bsc", bnb: "bsc", sol: "sol", solana: "sol", base: "base", eth: "eth", ethereum: "eth", robinhood: "robinhood", rh: "robinhood" };
-  const CHAIN_TEXT = { bsc: "BSC", sol: "SOL", base: "Base", eth: "ETH", robinhood: "RH" };
+  const CHAIN = { bsc: "bsc", bnb: "bsc", sol: "sol", solana: "sol", base: "base", eth: "eth", ethereum: "eth", robinhood: "robinhood", rh: "robinhood", elysium: "elysium" };
+  const CHAIN_TEXT = { bsc: "BSC", sol: "SOL", base: "Base", eth: "ETH", robinhood: "RH", elysium: "Elysium" };
   const FULL = /^(0x[0-9a-f]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
   const norm = (address) => {
@@ -28,13 +28,13 @@
     try { path = decodeURIComponent(path); } catch (_) {  }
     let m;
     if (host === "gmgn.ai" && (m = path.match(new RegExp(`^/([a-z]+)/token/(?:[A-Za-z0-9]+_)?${ADDR}(?![1-9A-HJ-NP-Za-km-z])`)))) return result(m[1], m[2], "gmgn");
-    if (host === "debot.ai" && (m = path.match(new RegExp(`^/token/([a-z]+)/${ADDR}`)))) return result(m[1], m[2], "debot");
+    if (host === "debot.ai" && (m = path.match(new RegExp(`^/token/([a-z]+)/(?:[0-9A-Za-z]+_)?${ADDR}(?![1-9A-HJ-NP-Za-km-z])`)))) return result(m[1], m[2], "debot");
     if (host === "ave.ai" && (m = path.match(new RegExp(`^/token/${ADDR}-([a-z]+)`)))) return result(m[2], m[1], "ave");
     if (host === "pump.fun" && (m = path.match(/^\/(?:coin\/)?([1-9A-HJ-NP-Za-km-z]{32,44})(?![1-9A-HJ-NP-Za-km-z])/))) return result("sol", m[1], "pump");
     if (host === "four.meme" && (m = path.match(/(0x[0-9a-fA-F]{40})/))) return result("bsc", m[1], "four");
     if (/\/(address|wallet|account|maker|portfolio|profile|user|tx)s?\//i.test(path)) return null;
     const text = `${path} ${u.search}`;
-    const hint = `${host}${path}${u.search}`.toLowerCase().match(/(?:^|[^a-z])(bsc|bnb|base|eth|ethereum|robinhood|solana|sol)(?![a-z])/);
+    const hint = `${host}${path}${u.search}`.toLowerCase().match(/(?:^|[^a-z])(bsc|bnb|base|eth|ethereum|robinhood|elysium|solana|sol)(?![a-z])/);
     if ((m = text.match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/))) return result(hint && CHAIN[hint[1]] !== "sol" ? hint[1] : "bsc", m[0], "url");
     if ((m = text.match(/(?:^|[^1-9A-HJ-NP-Za-km-z])([1-9A-HJ-NP-Za-km-z]{32,44})(?![1-9A-HJ-NP-Za-km-z])/)) && /(pump|bonk|moon|[0-9])$/.test(m[1])) {
       return result("sol", m[1], "url");
@@ -57,11 +57,11 @@
     };
     let m;
     if (host === "gmgn.ai" && (m = path.match(new RegExp(`^/([a-z]+)/address/(?:[A-Za-z0-9]+_)?${ADDR}`)))) return wallet(m[1], m[2], "gmgn");
-    if (host === "debot.ai" && (m = path.match(new RegExp(`^/address/([a-z]+)/${ADDR}`)))) return wallet(m[1], m[2], "debot");
+    if (host === "debot.ai" && (m = path.match(new RegExp(`^/address/([a-z]+)/(?:[0-9A-Za-z]+_)?${ADDR}`)))) return wallet(m[1], m[2], "debot");
     if (/(^|\.)bscscan\.com$/.test(host) && (m = path.match(/^\/address\/(0x[0-9a-fA-F]{40})/))) return wallet("bsc", m[1], "bscscan");
     if (host === "solscan.io" && (m = path.match(/^\/account\/([1-9A-HJ-NP-Za-km-z]{32,44})/))) return wallet("sol", m[1], "solscan");
     if ((m = path.match(new RegExp(`/(?:address|wallet|account|maker|portfolio|profile|user)s?/(?:([a-z]+)/)?${ADDR}`, "i")))) {
-      const hint = `${host}${path}`.toLowerCase().match(/(?:^|[^a-z])(bsc|bnb|base|eth|robinhood|solana|sol)(?![a-z])/);
+      const hint = `${host}${path}`.toLowerCase().match(/(?:^|[^a-z])(bsc|bnb|base|eth|robinhood|elysium|solana|sol)(?![a-z])/);
       return wallet(m[1] || (hint && hint[1]) || "", m[2], host);
     }
     return null;

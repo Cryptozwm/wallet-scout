@@ -111,8 +111,8 @@ function dur(sec) {
 }
 function entryText(sec) { return sec < 0 ? `毕业前 ${dur(-sec)}` : `开盘 ${dur(sec)}`; }
 
-const CHAIN_NAME = { bsc: "BSC", sol: "SOL", robinhood: "RH" };
-const DEX_SLUG = { bsc: "bsc", sol: "solana" };
+const CHAIN_NAME = { bsc: "BSC", sol: "SOL", robinhood: "RH", elysium: "Elysium" };
+const DEX_SLUG = { bsc: "bsc", sol: "solana", elysium: "elysium" };
 function chainName(c) { return CHAIN_NAME[c] || "BSC"; }
 function gmgnToken(c, ca) { return `https://gmgn.ai/${c}/token/${encodeURIComponent(ca)}`; }
 function gmgnWallet(c, a) { return `https://gmgn.ai/${c}/address/${encodeURIComponent(a)}`; }
@@ -620,6 +620,11 @@ async function loadMined() {
 async function startMine() {
   if (state.mineBlocked) return;
   if (!state.mineSrcOk && state.mineSrc !== "auto") return mineSrcNote();
+  let grabbed = "";
+  if (state.mineSrc === "fomo" && fomoExt.has("fomo-hot") && (!state.fomoHot || Date.now() - state.fomoHot.at > FOMO_EXT_FRESH)) {
+    grabbed = await grabFomoHot();
+    if (!grabbed) return;
+  }
   const cas = $("mine-cas").value.trim();
   const allOn = state.mineAll && state.mineAllOk;
   const all = allOn && (state.mineSrc === "fomo" || !cas);
@@ -629,7 +634,8 @@ async function startMine() {
     const list = fomoHotFor(state.mineChain);
     pool = all ? state.fomoHot?.tokens || [] : list;
     if (!pool.length) {
-      $("mine-note").textContent = state.fomoHot ? `粘贴的 FOMO 热门没有 ${chainName(state.mineChain)} 的币，换一条链或重按书签` : "先照下面三步把 FOMO 热门贴过来";
+      $("mine-note").textContent = state.fomoHot ? `${state.fomoHot.via === "ext" ? "抓到" : "粘贴"}的 FOMO 热门没有 ${chainName(state.mineChain)} 的币，换一条链或${fomoExt.has("fomo-hot") ? "按「重抓 FOMO 热门」" : "重按书签"}`
+        : "先照下面三步把 FOMO 热门贴过来";
       return;
     }
     body = { chain: state.mineChain, source: "fomo", all, cas: list.map((t) => t.ca).join(" "), symbols: Object.fromEntries(list.map((t) => [t.ca, t.symbol])),
@@ -640,10 +646,10 @@ async function startMine() {
   $("mine-btn").disabled = true;
   try {
     await api("/api/smart/mine", body);
-    $("mine-note").textContent = all
+    $("mine-note").textContent = (grabbed ? `${grabbed}；` : "") + (all
       ? `开始了，${mineOrder(pool)} 依序挖。一颗币大约 10 秒，${pool ? `共 ${pool.length} 颗，最多约 ${Math.max(1, Math.round(pool.length / 6))} 分钟` : "每条链最多 30 颗，全部挖完最多约 15 分钟"}；`
         + (body.fomoHolders ? `有 ${Object.keys(body.fomoHolders).length} 颗带 FOMO 持有人，这几颗 24 小时内扫过也会重扫、顺便对名字，其他扫过的跳过。` : "24 小时内扫过的会跳过。")
-      : `开始了。${allOn ? `指定几颗币只挖 ${chainName(state.mineChain)}。` : ""}GMGN 额度很紧，一颗币大约 10 秒，30 颗约 5 分钟；不知道总供给量的币会多查一次币信息。`;
+      : `开始了。${allOn ? `指定几颗币只挖 ${chainName(state.mineChain)}。` : ""}GMGN 额度很紧，一颗币大约 10 秒，30 颗约 5 分钟；不知道总供给量的币会多查一次币信息。`);
     await refresh(true);
   } catch (err) {
     $("mine-note").textContent = err.message;
@@ -758,7 +764,7 @@ function parseFomoHot(text) {
       if (v && Array.isArray(v.list)) holders[`${t.chain}:${t.ca}`] = { at: Number(v.at) || 0, total: v.total, list: v.list.slice(0, 120) };
     }
   }
-  return tokens.length ? { at: Number(o.at) || Date.now(), tab: String(o.tab || "").slice(0, 20), tokens, holders, v: Number(o.v) || 1 } : null;
+  return tokens.length ? { at: Number(o.at) || Date.now(), tab: String(o.tab || "").slice(0, 20), tokens, holders, v: Number(o.v) || 1, via: o.via === "ext" ? "ext" : "" } : null;
 }
 
 const FOMO_HOLDERS_MAX_AGE = 2 * 3600e3;
@@ -809,7 +815,7 @@ function renderFomoBoard(job) {
   const why = list(job.why);
   const ev = job.evm || {};
   const evmOn = job.withEvm != null;
-  const head = `${stamp(job.startedAt)} 粘贴的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC／RH 持仓）` : "）");
+  const head = `${stamp(job.startedAt)} 送去绑名字的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC／RH 持仓）` : "）");
   const evmText = !evmOn || !job.withEvm ? ""
     : `BSC／RH：${ev.known ? `${ev.known} 人已经有 BSC／RH 名字不再查，` : ""}要比的 ${ev.users || 0} 人，`
       + `用 GMGN 前 100 持有人比数量查了 ${ev.done || 0}/${ev.tokens || 0} 颗币` + (ev.skipped ? `（还有 ${ev.skipped} 颗排在后面没查）` : "")
@@ -851,20 +857,108 @@ async function pollFomoBoard() {
 async function applyFomoBoard(text) {
   const board = fomoBoardOf(text);
   if (!board) return false;
+  await importFomoBoard(board, "粘贴");
+  return true;
+}
+
+async function importFomoBoard(board, how) {
   $("fomo-board-box").hidden = false;
   $("fomo-board-rows").hidden = true;
-  $("fomo-board-status").textContent = `已粘贴 FOMO 排行榜 ${board.users.length} 人，送去反查持仓地址…`;
+  $("fomo-board-status").textContent = `已${how} FOMO 排行榜 ${board.users.length} 人，送去反查持仓地址…`;
   try {
     const r = await api("/api/fomo/board-import", { board });
     renderFomoBoard(r.job);
-    toast(`已粘贴 FOMO 排行榜 ${board.users.length} 人，开始反查持仓地址、绑名字`);
+    toast(`已${how} FOMO 排行榜 ${board.users.length} 人，开始反查持仓地址、绑名字`);
     fomoBoardTimer = setTimeout(pollFomoBoard, 1500);
   } catch (e) {
     const old = /找不到此 API|HTTP 404/.test(e.message);
     $("fomo-board-status").textContent = old ? "这版本机服务还不会绑 FOMO 排行榜：要等本机服务重启成新版，再贴一次就好（剪贴板里的名单先留着）。" : `FOMO 排行榜绑定没开始：${e.message}`;
     toast($("fomo-board-status").textContent);
   }
-  return true;
+}
+
+const fomoExt = (() => {
+  const waiting = new Map();
+  const listeners = new Map();
+  let info = null;
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || e.origin !== location.origin) return;
+    const m = e.data;
+    if (!m || m.from !== "wl-ext") return;
+    if (m.type === "wi-ext-ready") { info = m; renderFomoHot(); return; }
+    if (m.type === "wi-ext-fomo-hot-progress") { listeners.get(m.id)?.(m); return; }
+    if (/^wi-ext-fomo-(hot|board)-result$/.test(m.type) && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); }
+  });
+  window.postMessage({ type: "wi-ext-hello" }, location.origin);
+  const has = (feature) => Boolean(info && (info.features || []).includes(feature));
+  function ask(type, ms, onProgress) {
+    const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return new Promise((resolve) => {
+      const late = setTimeout(() => { waiting.delete(id); listeners.delete(id); resolve({ ok: false, error: `插件 ${Math.round(ms / 60000)} 分钟没回应` }); }, ms);
+      if (onProgress) listeners.set(id, onProgress);
+      waiting.set(id, (m) => { clearTimeout(late); listeners.delete(id); resolve(m); });
+      window.postMessage({ type, id }, location.origin);
+    });
+  }
+  return { has, ask };
+})();
+
+const FOMO_EXT_FRESH = 15 * 60e3;
+let fomoGrabbing = false;
+async function grabFomoHot() {
+  if (fomoGrabbing) return null;
+  fomoGrabbing = true;
+  const note = $("mine-note");
+  const t0 = Date.now();
+  let step = "切到 FOMO 页读热门清单…";
+  const tick = () => { note.textContent = `插件抓 FOMO 热门：${step}（已 ${Math.round((Date.now() - t0) / 1000)} 秒）`; };
+  $("mine-btn").disabled = true;
+  $("fomo-ext-grab").disabled = true;
+  tick();
+  const timer = setInterval(tick, 1000);
+  try {
+    const r = await fomoExt.ask("wi-ext-fomo-hot", 5 * 60e3, (p) => {
+      if (p.step === "holders") step = `清单读好了，抓每颗币的 FOMO 持有人 ${p.done}/${p.total}…`;
+      else if (p.step === "done") step = "抓好了，整理中…";
+      tick();
+    });
+    const hot = r && r.ok && r.hot ? parseFomoHot(JSON.stringify(r.hot)) : null;
+    if (!hot) {
+      note.textContent = `插件没抓到 FOMO 热门：${(r && r.ok ? "清单是空的" : r && r.error) || "没回应"}`;
+      return null;
+    }
+    state.fomoHot = hot;
+    try { localStorage.setItem("smart-money-fomo-hot", JSON.stringify(hot)); } catch {  }
+    renderFomoHot();
+    const said = `插件抓到 FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗` + (r.total ? `，${r.got}/${r.total} 颗带持有人` : "") + (r.why ? `（${r.why}）` : "");
+    note.textContent = `${said}。`;
+    toast(said);
+    return said;
+  } finally {
+    clearInterval(timer);
+    fomoGrabbing = false;
+    $("fomo-ext-grab").disabled = false;
+    $("mine-btn").disabled = !!state.mineBlocked || !!state.data?.tracker?.mine?.running;
+  }
+}
+
+async function boardViaExt() {
+  const btn = $("fomo-ext-board");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  $("fomo-board-box").hidden = false;
+  $("fomo-board-rows").hidden = true;
+  $("fomo-board-status").textContent = "插件正在读 FOMO 排行榜（四个榜，约 10 秒；没开 FOMO 页会在背景开一页、读完关掉）…";
+  try {
+    const r = await fomoExt.ask("wi-ext-fomo-board", 2 * 60e3);
+    if (!r || !r.ok || !r.board || !Array.isArray(r.board.users)) {
+      $("fomo-board-status").textContent = `没读到 FOMO 排行榜：${(r && r.error) || "插件没回应"}`;
+      return;
+    }
+    await importFomoBoard(r.board, "读到");
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function applyFomoHot(text) {
@@ -883,27 +977,35 @@ function applyFomoHot(text) {
 function fomoHotFor(chain) { return (state.fomoHot?.tokens || []).filter((t) => t.chain === chain); }
 
 function mineOrder(tokens) {
-  return [state.mineChain, ...["bsc", "sol", "robinhood"].filter((c) => c !== state.mineChain)]
+  return [state.mineChain, ...["bsc", "sol", "robinhood", "elysium"].filter((c) => c !== state.mineChain)]
+    .filter((c) => !(state.mineSrc === "pump" && c === "elysium"))
     .filter((c) => !tokens || tokens.some((t) => t.chain === c)).map(chainName).join(" → ");
 }
 
 function renderFomoHot() {
   const box = $("mine-fomo");
   box.hidden = state.mineSrc !== "fomo";
+  const viaExt = typeof fomoExt !== "undefined" && fomoExt.has("fomo-hot");
+  $("fomo-ext").hidden = !viaExt;
+  $("fomo-ext-board").hidden = !(typeof fomoExt !== "undefined" && fomoExt.has("fomo-board"));
+  if (viaExt && !renderFomoHot.folded) { $("fomo-bm").open = false; renderFomoHot.folded = true; }
   const hot = state.fomoHot;
   box.classList.toggle("has-list", !!hot);
-  if (!hot) { $("fomo-hot-status").textContent = "还没粘贴 FOMO 热门。"; return; }
+  if (!hot) { $("fomo-hot-status").textContent = viaExt ? "还没抓过 FOMO 热门：按「开始挖掘」会先让插件抓。" : "还没粘贴 FOMO 热门。"; return; }
   const n = (c) => fomoHotFor(c).length;
   const list = fomoHotFor(state.mineChain);
-  const hours = (Date.now() - hot.at) / 3600e3;
-  const stale = hours >= 3 ? `这份是 ${Math.round(hours)} 小时前的清单，热门可能换了，建议重按书签。` : "";
+  const age = Date.now() - hot.at;
+  const hours = age / 3600e3;
+  const regrab = viaExt && age > FOMO_EXT_FRESH;
+  const stale = regrab ? "超过 15 分钟了，按「开始挖掘」会先让插件重抓一次。"
+    : hours >= 3 ? `这份是 ${Math.round(hours)} 小时前的清单，热门可能换了，建议重按书签。` : "";
   const nh = Object.keys(hot.holders || {}).length;
-  const who = nh ? (hours * 3600e3 > FOMO_HOLDERS_MAX_AGE ? `持有人名单超过 2 小时，挖的时候不拿来对名字（重按书签再贴就会对）。`
+  const who = regrab ? "" : nh ? (age > FOMO_HOLDERS_MAX_AGE ? `持有人名单超过 2 小时，挖的时候不拿来对名字（重按书签再贴就会对）。`
     : state.mineNamesOk ? `其中 ${nh} 颗带 FOMO 持有人，挖的时候顺便对名字。` : `其中 ${nh} 颗带 FOMO 持有人，要等服务器重启成新版才会拿来对名字。`)
-    : hot.v >= 2 ? "" : "这份是旧版「热门」书签抓的、没有 FOMO 持有人：把下面的「热门」重新拖到书签列，之后按会顺便抓持有人、挖的时候对名字。";
+    : hot.v >= 2 || viaExt ? "" : "这份是旧版「热门」书签抓的、没有 FOMO 持有人：把下面的「热门」重新拖到书签列，之后按会顺便抓持有人、挖的时候对名字。";
   const names = list.slice(0, 8).map((t) => t.symbol || `${t.ca.slice(0, 6)}…`).join("、");
-  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} 粘贴的 FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、RH ${n("robinhood")}。`
-    + (state.mineAll && state.mineAllOk ? `按「开始挖掘」会照 ${mineOrder(hot.tokens)} 依序把 ${hot.tokens.length} 颗都挖完，24 小时内扫过的会跳过。`
+  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} ${hot.via === "ext" ? "插件抓的" : "粘贴的"} FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、RH ${n("robinhood")}。`
+    + (regrab ? "" : state.mineAll && state.mineAllOk ? `按「开始挖掘」会照 ${mineOrder(hot.tokens)} 依序把 ${hot.tokens.length} 颗都挖完，24 小时内扫过的会跳过。`
       : list.length ? `按「开始挖掘」会挖 ${chainName(state.mineChain)} 的 ${list.length} 颗（${names}${list.length > 8 ? " …" : ""}），24 小时内扫过的会跳过。` : `里面没有 ${chainName(state.mineChain)} 的币，换一条链。`)
     + stale + who;
 }
@@ -1744,6 +1846,8 @@ function bind() {
     if (parseFomoHot(text) || fomoProbeOf(text) || fomoBoardOf(text)) { e.preventDefault(); applyFomoHot(text); }
   });
   $("mine-btn").addEventListener("click", startMine);
+  $("fomo-ext-grab").addEventListener("click", () => { grabFomoHot(); });
+  $("fomo-ext-board").addEventListener("click", boardViaExt);
   $("rv-days-seg").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     state.rvDays = Number(b.dataset.days); setPressed("rv-days-seg", "days", state.rvDays); loadReview();

@@ -21,10 +21,11 @@ import wallet_library as wl
 from oss_config import DATA_DIR, cfg
 
 HOST = "https://openapi.gmgn.ai"
-CHAINS = ("bsc", "sol", "robinhood")
-EVM_CHAINS = {"bsc", "robinhood"}
-DEX_CHAIN = {"bsc": "bsc", "sol": "solana"}
-LIB_CHAIN = {"bsc": "BSC", "sol": "Solana", "robinhood": "Robinhood"}
+CHAINS = ("bsc", "sol", "robinhood", "elysium")
+EVM_CHAINS = {"bsc", "robinhood", "elysium"}
+DEX_CHAIN = {"bsc": "bsc", "sol": "solana", "elysium": "elysium"}
+LIB_CHAIN = {"bsc": "BSC", "sol": "Solana", "robinhood": "Robinhood", "elysium": "Elysium"}
+CHAIN_SHORT = {"bsc": "BSC", "sol": "SOL", "robinhood": "RH", "elysium": "Elysium"}
 LOCAL_TZ = datetime.now().astimezone().tzinfo
 EVM_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 SOL_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
@@ -45,7 +46,7 @@ KEEP_SECONDS = 3 * 86400
 TRADE_ARCHIVE_SECONDS = 30 * 86400
 FOLLOW_DELAY = 60
 FOLLOW_GAP = 1800
-WALLET_KEY_SQL = "CASE WHEN chain IN ('bsc','robinhood') THEN 'evm:' || address ELSE chain || ':' || address END"
+WALLET_KEY_SQL = "CASE WHEN chain IN ('bsc','robinhood','elysium') THEN 'evm:' || address ELSE chain || ':' || address END"
 MINE_TOKENS = cfg('MINE_TOKENS', 20)
 MINE_SKIP_SECONDS = 86400
 MINE_MANUAL_MAX = cfg('MINE_MANUAL_MAX', 30)
@@ -170,7 +171,7 @@ CREATE INDEX IF NOT EXISTS idx_smta_ts ON sm_trades_archive(ts);
 """
 TRADE_COLS = "chain, tx, maker, token, side, symbol, usd, amount, price, cost, full, ts, source"
 
-SCORE_DUE_SQL = ("watch>=0 AND (want_score=1 OR (watch=1 AND scored_at IS NULL AND chain<>'robinhood')) "
+SCORE_DUE_SQL = ("watch>=0 AND (want_score=1 OR (watch=1 AND scored_at IS NULL AND chain NOT IN ('robinhood','elysium'))) "
                  "AND (scored_at IS NULL OR scored_at<?)")
 RESCORE_SECONDS = 7 * 86400
 PNL_DUE_SQL = "watch>=0 AND score IS NOT NULL AND COALESCE(pnl30_at, scored_at)<?"
@@ -234,7 +235,7 @@ REVIEW_RULES = [
     f"钱包排行：照选的卖法算跟这个钱包的模拟盈亏；样本少的往整体平均拉（每个钱包先当成多了 {WALLET_SHRINK} 笔平均的信号），至少 {WALLET_MIN_SIGNALS} 笔满 24 小时的才排；"
     "只算信号当下还拿着的钱包，同一颗币只算第一次，同一个 0x 地址 BSC 和 RH 合在一起算",
     f"相关钱包合成一组：一起出现在至少 {RELATED_MIN_SHARED} 个信号、而且占信号比较少那个的 {RELATED_OVERLAP:.0%} 以上（同进同出），"
-    f"或钱包库里有资金相关（直接转过钱，或同一个钱包给过两边钱；交易所、高频服务钱包、仿冒地址、灰尘转帐、给超过 {RELATED_FUNDER_MAX} 个钱包的都不算）；同一组同一颗币只算一次",
+    f"或钱包库里有资金相关（直接转过钱，或同一个钱包给过两边钱；交易所、高频服务钱包、合约地址（交易路由等）、仿冒地址、灰尘转帐、给超过 {RELATED_FUNDER_MAX} 个钱包的都不算）；同一组同一颗币只算一次",
     "胜负只当辅助：先涨到 +30% 算胜、先跌到 −30% 算败、24 小时都没碰到算平；同一根 K 线两边都碰到，不知道哪个先，保守算败",
     f"旧版纪录没有倍数模拟：满 24 小时的每次覆盘从最早的开始重算，最多 {REJUDGE_MAX} 笔；页面会写还剩几笔",
     "服务器停过或刚上线，会用 3 天内的交易纪录往回补，标「回补」：用的是现在的钱包评分，可能比当下实时看到的好看，可以在筛选里排除",
@@ -692,7 +693,8 @@ def activity_trade(chain: str, wallet: str, it: dict[str, Any]) -> dict[str, Any
 
 
 FEEDS = [("sol", "smartmoney", 20, 12, 90), ("bsc", "smartmoney", 45, 20, 150),
-         ("sol", "kol", 75, 30, 180), ("bsc", "kol", 120, 45, 300)]
+         ("sol", "kol", 75, 30, 180), ("bsc", "kol", 120, 45, 300),
+         ("elysium", "smartmoney", 90, 30, 300), ("elysium", "kol", 180, 60, 600)]
 
 
 class Tracker:
@@ -726,6 +728,9 @@ class Tracker:
         self.review: dict[str, Any] = {"running": False}
         self.review_thread: threading.Thread | None = None
         self._cov: tuple[float, int, set[int]] | None = None
+        self.next_snap = 0.0
+        self.snap_tries: dict[int, int] = {}
+        self.snap_stats: dict[str, Any] = {"done": 0, "failed": 0, "lastAt": None, "lastError": ""}
 
     def start(self) -> None:
         if self.thread and self.thread.is_alive():
@@ -780,6 +785,11 @@ class Tracker:
             return
         if self.gmgn.waiting:
             return
+        if now >= self.next_snap:
+            self.next_snap = now + 15
+            if self.snap_signal():
+                self.next_snap = time.time() + 2
+                return
         if self.mine.get("running"):
             return
         for chain, sc in self.screen.items():
@@ -1075,7 +1085,7 @@ class Tracker:
         self.mine["step"] = "读 pump.fun 热门"
         try:
             hot = [t for t in pump_hot(chain, on_wait=lambda: self.mine.update(step="等 Chrome 插件代读 pump.fun 热门（最多 90 秒）"))
-                   if MINE_MIN_ATH <= t["ath"] <= MAX_MEME_MCAP]
+                   if MINE_MIN_ATH <= t["ath"] <= MAX_MEME_MCAP] if chain in PUMP_HOT_CHAIN else []
         except RuntimeError as exc:
             if source == "pump":
                 raise
@@ -1261,6 +1271,38 @@ class Tracker:
         db(write)
         return len(hits)
 
+    def snap_signal(self) -> bool:
+        try:
+            import ext_api
+            import holder_snaps
+        except ImportError:
+            return False
+        now = now_ts()
+        rows = db(lambda conn: conn.execute(
+            "SELECT id, chain, ca, symbol, strength, at, mcap FROM sm_signal_log WHERE source='live' AND at>=? ORDER BY at",
+            (now - holder_snaps.SIGNAL_MAX_AGE,)).fetchall())
+        if not rows:
+            return False
+        done = holder_snaps.signal_ids([r["id"] for r in rows])
+        todo = [r for r in rows if r["id"] not in done and self.snap_tries.get(r["id"], 0) < 2]
+        if not todo:
+            return False
+        r = todo[0]
+        try:
+            data = self.gmgn.call("/v1/market/token_top_holders", {"chain": r["chain"], "address": r["ca"], "limit": 100,
+                                                                   "order_by": "amount_percentage", "direction": "desc"}, 5, stop=self.stop)
+            ext_api.signal_snapshot(dict(r), data, now_ts())
+            self.snap_stats.update(done=self.snap_stats["done"] + 1, lastAt=now_ts())
+        except RateLimited:
+            raise
+        except Exception as exc:
+            self.snap_tries[r["id"]] = self.snap_tries.get(r["id"], 0) + 1
+            self.snap_stats.update(failed=self.snap_stats["failed"] + 1, lastError=f"{r['symbol'] or r['ca']}：{str(exc)[:160]}")
+        if len(self.snap_tries) > 3000:
+            keep = sorted(self.snap_tries)[-1000:]
+            self.snap_tries = {k: self.snap_tries[k] for k in keep}
+        return True
+
     def log_signals(self) -> None:
         started = time.monotonic()
         cursor = int(db(lambda conn: get_state(conn, "signal_log_cursor", 0)) or 0)
@@ -1346,6 +1388,12 @@ class Tracker:
                     if upd["result"] in ("win", "loss", "flat"):
                         self.review["decided"] += 1
                 self.review["done"] += 1
+            try:
+                self._review_snaps()
+            except Exception as exc:
+                self.review["snapError"] = str(exc)[:200]
+            if self.stop.is_set():
+                return
             self.review.update(step="整理覆盘", current="")
 
             def finish(conn: sqlite3.Connection) -> None:
@@ -1364,9 +1412,51 @@ class Tracker:
         finally:
             self.review["running"] = False
 
-    def _check_signal(self, r: sqlite3.Row) -> dict[str, Any]:
-        t0 = int(r["at"])
-        end = min(t0 + SETTLE_SECONDS, now_ts())
+    def _review_snaps(self) -> None:
+        try:
+            import holder_snaps
+        except ImportError:
+            return
+        self.review.update(step="前 100 快照之后的涨幅", current="")
+        for snap in holder_snaps.pending_signal():
+            if self.stop.is_set():
+                return
+            row = db(lambda conn, i=snap["signal_id"]: conn.execute(
+                "SELECT l.settled, l.judged_with, k.candles FROM sm_signal_log l LEFT JOIN sm_signal_klines k ON k.id=l.id WHERE l.id=?",
+                (i,)).fetchone())
+            if row is None:
+                holder_snaps.failed(snap["id"], "信号纪录不见了", True)
+            elif row["settled"]:
+                candles = unpack_candles(row["candles"]) if row["candles"] else []
+                holder_snaps.save_outcome(snap["id"], holder_snaps.outcome(candles, int(snap["at"])),
+                                          "signal:" + (row["judged_with"] or ""))
+        items = holder_snaps.pending_panel(now_ts() - SETTLE_SECONDS - 300)
+        self.review["total"] = self.review.get("total", 0) + len(items)
+        for snap in items:
+            while self.paused and not self.stop.wait(5):
+                self.review["step"] = "收集暂停中，覆盘也先停"
+            if self.stop.is_set():
+                return
+            self.review.update(step="前 100 快照之后的涨幅（抓 K 线）", current=snap["symbol"] or snap["ca"])
+            t0 = int(snap["at"])
+            try:
+                try:
+                    candles, first = self._fetch_candles({"chain": snap["chain"], "ca": snap["ca"]}, t0, t0 + SETTLE_SECONDS)
+                except RateLimited:
+                    self.stop.wait(max(5.0, self.gmgn.blocked_until - time.time() + 1))
+                    candles, first = self._fetch_candles({"chain": snap["chain"], "ca": snap["ca"]}, t0, t0 + SETTLE_SECONDS)
+            except RuntimeError as exc:
+                if self.stop.is_set():
+                    return
+                holder_snaps.failed(snap["id"], str(exc), not isinstance(exc, RateLimited) and now_ts() > t0 + holder_snaps.GIVE_UP_AFTER)
+                self.review["done"] += 1
+                continue
+            if self.stop.is_set():
+                return
+            holder_snaps.save_outcome(snap["id"], holder_snaps.outcome(candles, t0), first, candles)
+            self.review["done"] += 1
+
+    def _fetch_candles(self, r: Any, t0: int, end: int) -> tuple[list[tuple[int, int, float, float, float, float]], str]:
         fine = (t0 + REVIEW_FINE) // 300 * 300
         split = (t0 + 8 * 3600) // 900 * 900
         candles: list[tuple[int, int, float, float, float, float]] = []
@@ -1379,6 +1469,12 @@ class Tracker:
                 first, got = "5m", self._klines(r, "5m", 300, a, b)
             candles += got
         candles.sort()
+        return candles, first
+
+    def _check_signal(self, r: sqlite3.Row) -> dict[str, Any]:
+        t0 = int(r["at"])
+        end = min(t0 + SETTLE_SECONDS, now_ts())
+        candles, first = self._fetch_candles(r, t0, end)
         sells = None
         if end >= t0 + SETTLE_SECONDS:
             cov = self._coverage(t0)
@@ -1391,7 +1487,7 @@ class Tracker:
             cached = self._cov = (time.time(), since, db(lambda conn: trade_coverage(conn, since)))
         return cached[2]
 
-    def _klines(self, r: sqlite3.Row, resolution: str, step: int, a: int, b: int) -> list[tuple[int, int, float, float, float, float]]:
+    def _klines(self, r: Any, resolution: str, step: int, a: int, b: int) -> list[tuple[int, int, float, float, float, float]]:
         data = self.gmgn.call("/v1/market/token_kline", {"chain": r["chain"], "address": r["ca"], "resolution": resolution,
                                                          "from": a * 1000, "to": b * 1000}, 2, stop=self.stop)
         out = []
@@ -1420,7 +1516,7 @@ class Tracker:
                 "feeds": [{k: v for k, v in f.items() if k in ("chain", "kind", "interval", "lastAt", "lastNew", "lastCount", "gap", "error")} for f in self.feeds.values()],
                 "screen": {k: {"lastAt": v["lastAt"], "active": v["active"], "error": v["error"]} for k, v in self.screen.items()},
                 "watchPollsHour": len(self.watch_polls), "scoredHour": len(self.scored), "pnlCheckedHour": len(self.pnl_checked), "mine": dict(self.mine),
-                "review": dict(self.review), "logCaughtUp": self.log_caught_up, **c}
+                "review": dict(self.review), "logCaughtUp": self.log_caught_up, "snaps": dict(self.snap_stats), **c}
 
 
 def sync_labels() -> int:
@@ -1436,7 +1532,8 @@ def sync_labels() -> int:
                 upsert_wallet(conn, chain, r["address"], source="label", watch=1)
                 n += 1
         for r in conn.execute("SELECT address FROM sm_wallets WHERE chain='bsc' AND watch=1").fetchall():
-            upsert_wallet(conn, "robinhood", r["address"], source="bsc_list", watch=1)
+            for other in sorted(EVM_CHAINS - {"bsc"}):
+                upsert_wallet(conn, other, r["address"], source="bsc_list", watch=1)
         return n
     return db(work)
 
@@ -1607,7 +1704,7 @@ def fomo_name_match(rows: list[dict[str, Any]], users: list[dict[str, Any]]) -> 
 
 
 def _platform_names(conn: sqlite3.Connection, chain: str, addresses: list[str]) -> dict[str, list[dict[str, str]]]:
-    chains = ("BSC", "Robinhood") if chain in EVM_CHAINS else (LIB_CHAIN[chain],)
+    chains = wl.EVM_CHAINS if chain in EVM_CHAINS else (LIB_CHAIN[chain],)
     keys = list(dict.fromkeys(a for a in addresses if a))
     out: dict[str, list[dict[str, str]]] = {}
     try:
@@ -1625,6 +1722,8 @@ def _platform_names(conn: sqlite3.Connection, chain: str, addresses: list[str]) 
 
 def mine_jobs(first: str, source: str, tokens: Any) -> list[tuple[str, list[str], dict[str, str]]]:
     order = [first] + [c for c in CHAINS if c != first]
+    if source == "pump":
+        return [(c, [], {}) for c in order if c in PUMP_HOT_CHAIN]
     if source != "fomo":
         return [(c, [], {}) for c in order]
     by: dict[str, dict[str, str]] = {c: {} for c in order}
@@ -2016,7 +2115,7 @@ def _related_groups(conn: sqlite3.Connection, per: dict[str, list[tuple[sqlite3.
     for k in per:
         fam, addr = k.split(":", 1)
         keys[("evm" if fam == "evm" else fam, wl.norm("BSC" if fam == "evm" else "Solana", addr))] = k
-    lib_fam = {"BSC": "evm", "Robinhood": "evm", "Solana": "sol"}
+    lib_fam = {**{c: "evm" for c in wl.EVM_CHAINS}, "Solana": "sol"}
     denied = {(r["address"], r["target"].split(":", 1)[1]) for r in conn.execute("SELECT address, target FROM link_reviews WHERE verdict='no' AND kind='wallet'")}
     funded: dict[tuple[str, str], set[str]] = {}
     for rel in conn.execute(f"SELECT r.chain, r.src, r.dst FROM relations r WHERE {wl.rel_counts_sql('r')}"):
@@ -2148,7 +2247,7 @@ def review_report(payload: dict[str, Any], tracker: Tracker | None) -> dict[str,
             "bots": _grouped(rows, lambda r: "some" if bot_n[r["id"]] else "none",
                              [("none", "还拿着的没有机器人"), ("some", "有机器人还拿着")], rule),
             "strength": _grouped(rows, lambda r: r["strength"], [("strong", "强"), ("medium", "中")], rule),
-            "chain": _grouped(rows, lambda r: r["chain"], [("bsc", "BSC"), ("sol", "SOL"), ("robinhood", "RH")], rule),
+            "chain": _grouped(rows, lambda r: r["chain"], [("bsc", "BSC"), ("sol", "SOL"), ("robinhood", "RH"), ("elysium", "Elysium")], rule),
             "wallets": _grouped(rows, lambda r: str(min(r["strong_wallets"] or 0, 4)),
                                 [("1", "1 个"), ("2", "2 个"), ("3", "3 个"), ("4", "4 个以上")], rule),
             "mcap": _grouped(rows, _mcap_key, [(label, label) for _, _, label in MCAP_BUCKETS] + [("none", "不明")], rule),
@@ -2640,7 +2739,7 @@ def wallets_list(payload: dict[str, Any]) -> dict[str, Any]:
         in_bsc = {r["address"] for r in rows if r["chain"] == "bsc"} if not chain else set()
         out = []
         for r in rows:
-            if (r["chain"] == "robinhood" and r["address"] in in_bsc and r["scored_at"] is None and not r["last_trade_ts"]
+            if (r["chain"] in ("robinhood", "elysium") and r["address"] in in_bsc and r["scored_at"] is None and not r["last_trade_ts"]
                     and "mined" not in loads(r["sources"], [])):
                 continue
             b = wallet_brief(r["chain"], r["address"], r, labels.get(r["address"]))
@@ -2914,15 +3013,17 @@ def handle(path: str, payload: dict[str, Any]) -> dict[str, Any]:
             raise RuntimeError("追踪没有启动")
         chain = payload.get("chain") if payload.get("chain") in CHAINS else "bsc"
         source = payload.get("source") if payload.get("source") in MINE_SOURCES else "auto"
+        if source == "pump" and chain not in PUMP_HOT_CHAIN and payload.get("all") is not True:
+            raise ValueError("pump.fun 没有 Elysium 的币：Elysium 请用「自动」或指定几颗币")
         cas = list(dict.fromkeys(norm_addr(x) for x in re.split(r"[\s,]+", str(payload.get("cas") or "")) if fits_chain(chain, norm_addr(x))))[:200]
         fomo = parse_fomo_holders(payload.get("fomoHolders")) if source == "fomo" else {}
         if payload.get("all") is True and (source == "fomo" or not cas):
             jobs = mine_jobs(chain, source, payload.get("tokens"))
             if not jobs:
-                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL、RH 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
+                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL、RH、Elysium 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
             return t.start_mine(jobs[0][0], jobs[0][1], source, jobs[0][2], jobs=jobs, **({"fomo": fomo} if fomo else {}))
         if source == "fomo" and not cas:
-            raise ValueError(f"没有 {chain.upper() if chain != 'robinhood' else 'RH'} 的 FOMO 热门：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
+            raise ValueError(f"没有 {CHAIN_SHORT.get(chain, chain.upper())} 的 FOMO 热门：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
         raw = payload.get("symbols") if isinstance(payload.get("symbols"), dict) else {}
         symbols = {norm_addr(k): str(v)[:40] for k, v in raw.items() if norm_addr(k) in cas}
         fomo = {k: v for k, v in fomo.items() if k[0] == chain}

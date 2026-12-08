@@ -6,7 +6,7 @@ const EXPORT_KINDS = ["follow", "avoid", "platform"];
 const EXPORT_LABEL_SHORT = [
   ["creator", "⚠开发者"], ["bundle_repeat", "⚠反复捆绑"], ["launch_insider", "⚠秒进高倍"], ["dealer", "⚠庄家"], ["bot", "⚠机器人"],
   ["pnl_1m", "赚1M+"], ["pnl_500k", "赚500K+"], ["pnl_200k", "赚200K+"], ["pnl_100k", "赚100K+"], ["pnl_50k", "赚50K+"], ["pnl_30k", "赚30K+"], ["pnl_10k", "赚10K+"], ["pnl_5k", "赚5K+"], ["pnl_3k", "赚3K+"],
-  ["gold_regular", "金狗常客"], ["fresh_gold", "新钱包金狗"], ["top_seller", "卖在高点"], ["diamond", "钻石手"], ["paper_gold", "金狗卖飞"],
+  ["gold_regular", "金狗常客"], ["fresh_gold", "新钱包金狗"], ["top_seller", "卖在高点"], ["diamond", "钻石手"], ["paper_gold", "金狗卖飞"], ["upstream", "上游"],
   ["smart_money", "聪明钱"], ["gmgn_smart", "GMGN聪明钱"], ["long_pnl", "30天赚"], ["early_profit", "早期高盈利"],
   ["long_hold_big", "长抱大赚"], ["hft", "高频"],
 ];
@@ -346,7 +346,7 @@ function fomoBoardStoredText(s) {
 
 
 const BULK_SRC = { coin: "库内币加总", pnl30: "GMGN 30 天已实现", gm: "GMGN 历史总盈利", pf: "平台战绩", acct: "pump.fun 帐号" };
-const BULK_CHAIN = { Solana: "SOL", BSC: "BSC", Robinhood: "RH" };
+const BULK_CHAIN = { Solana: "SOL", BSC: "BSC", Robinhood: "RH", Elysium: "Elysium" };
 function bulkDuration(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   if (s < 60) return `${s} 秒`;

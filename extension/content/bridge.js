@@ -4,7 +4,7 @@
   const life = new AbortController();
   document.addEventListener("wl-bridge-takeover", () => life.abort(), { once: true, signal: life.signal });
   const VER = chrome.runtime.getManifest().version;
-  const FEATURES = ["pump-grab", "fomo-grab", "fomo-board"];
+  const FEATURES = ["pump-grab", "fomo-grab", "fomo-board", "fomo-hot"];
   let mine = null;
   const ask = (msg) => new Promise((resolve) => {
     try {
@@ -42,7 +42,18 @@
       if (!(await isServer())) return;
       const r = await ask({ type: "wl-fomo-board" });
       say({ ...r, type: "wi-ext-fomo-board-result", id: String(m.id || "") });
+    } else if (m.type === "wi-ext-fomo-hot") {
+      if (!(await isServer())) return;
+      const id = String(m.id || "").slice(0, 80);
+      const r = await ask({ type: "wl-fomo-hot", id });
+      say({ ...r, type: "wi-ext-fomo-hot-result", id });
     }
   }, { signal: life.signal });
+  const onProgress = (m) => {
+    if (!m || m.type !== "wl-fomo-hot-progress" || life.signal.aborted) return;
+    say({ type: "wi-ext-fomo-hot-progress", id: String(m.id || ""), step: String(m.step || ""), done: Number(m.done) || 0, total: Number(m.total) || 0 });
+  };
+  chrome.runtime.onMessage.addListener(onProgress);
+  life.signal.addEventListener("abort", () => chrome.runtime.onMessage.removeListener(onProgress));
   isServer().then((ok) => { if (ok && !life.signal.aborted) say({ type: "wi-ext-ready", version: VER, features: FEATURES }); });
 })();

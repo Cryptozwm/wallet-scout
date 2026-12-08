@@ -79,6 +79,18 @@ const CHAINS = {
     ],
     nativeContracts: ["0x0000000000000000000000000000000000000000", "0x82af49447d8a07e3bd95bd0d56f35241523fbab1"],
   },
+  Elysium: {
+    dexId: "elysium",
+    chainId: "99901",
+    native: "HYPE",
+    binanceId: null,
+    rpc: "https://rpc.elysium.kinetiq.xyz",
+    rpcs: ["https://rpc.elysium.kinetiq.xyz"],
+    stableContracts: ["0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65"],
+    stableSymbols: { "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65": "USDC" },
+    stableDecimals: { "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65": 6 },
+    nativeContracts: ["0x0000000000000000000000000000000000000000", "0xba876237b0f021a6c6d852d6c26e107997cc5e81"],
+  },
   Solana: {
     dexId: "solana",
     native: "SOL",
@@ -101,7 +113,7 @@ const CHAINS = {
 const KNOWN_LABELS = {};
 
 const STABLE_SYMBOLS = new Set(["USDT", "USDC", "USD1", "FDUSD", "USDE", "DAI", "USDG"]);
-const NATIVE_SYMBOLS = new Set(["ETH", "WETH", "BNB", "WBNB", "SOL", "WSOL"]);
+const NATIVE_SYMBOLS = new Set(["ETH", "WETH", "BNB", "WBNB", "SOL", "WSOL", "HYPE", "WHYPE"]);
 const GMGN_CHAIN_IDS = {
   ETH: "eth",
   BSC: "bsc",
@@ -109,6 +121,7 @@ const GMGN_CHAIN_IDS = {
   Arbitrum: "arc",
   Solana: "sol",
   Robinhood: "robinhood",
+  Elysium: "elysium",
 };
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const runtime = {
@@ -732,10 +745,12 @@ async function fetchEvmWalletTransfers(address, chain, assetMode = "all", endBlo
   return rows;
 }
 
+const RPC_BATCH_LIMITS = { "https://rpc.elysium.kinetiq.xyz": { size: 10, gap: 1000, single: 200 } };
+
 async function rpcRequest(url, method, params) {
   const previous = rpcQueues.get(url) || Promise.resolve();
   const request = previous.then(async () => {
-    await sleep(url.includes("drpc.org") ? 400 : 110);
+    await sleep(RPC_BATCH_LIMITS[url]?.single || (url.includes("drpc.org") ? 400 : 110));
     return fetchJson("/api/evm-rpc", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -755,9 +770,15 @@ async function rpcRequest(url, method, params) {
 
 async function rpcBatch(url, requests) {
   if (!requests.length) return [];
+  const limit = RPC_BATCH_LIMITS[url];
+  if (limit && requests.length > limit.size) {
+    const out = [];
+    for (let i = 0; i < requests.length; i += limit.size) out.push(...await rpcBatch(url, requests.slice(i, i + limit.size)));
+    return out;
+  }
   const previous = rpcQueues.get(url) || Promise.resolve();
   const request = previous.then(async () => {
-    await sleep(url.includes("drpc.org") ? 400 : 110);
+    await sleep(limit ? limit.gap : url.includes("drpc.org") ? 400 : 110);
     return fetchJson("/api/evm-rpc", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -892,7 +913,20 @@ async function launchSources(logs, market, contract, chain, rpc) {
     .map((log) => normalizeAddress(topicToAddress(log.topics?.[2]))))]
     .filter((address) => isEvmAddress(address) && address !== pool && address !== tokenContract && !/^0x0{40}$/.test(address));
   const kinds = await classifyEvmWallets(minted, chain, rpc);
-  return new Set([pool, ...minted.filter((address) => kinds.get(address) === false)]);
+  const sources = new Set([pool, ...minted.filter((address) => kinds.get(address) === false)]);
+  if (!isEvmAddress(pool)) {
+    const fanout = new Map();
+    logs.forEach((log) => {
+      const from = normalizeAddress(topicToAddress(log.topics?.[1]));
+      if (!isEvmAddress(from) || from === tokenContract || /^0x0{40}$/.test(from)) return;
+      if (!fanout.has(from)) fanout.set(from, new Set());
+      fanout.get(from).add(normalizeAddress(topicToAddress(log.topics?.[2])));
+    });
+    const busy = [...fanout.entries()].filter(([, to]) => to.size >= 3).sort((a, b) => b[1].size - a[1].size).slice(0, 20).map(([address]) => address);
+    const busyKinds = await classifyEvmWallets(busy, chain, rpc);
+    busy.filter((address) => busyKinds.get(address) === false).forEach((address) => sources.add(address));
+  }
+  return sources;
 }
 
 async function scanEvmEarlyBuyersAtRpc(market, contract, windowMinutes, onStatus, rpc) {
@@ -972,7 +1006,7 @@ async function scanEvmEarlyBuyersRpc(market, contract, windowMinutes, onStatus) 
 
 async function fetchDexPairs(contract, requestedChain) {
   const chainNames = requestedChain === "Auto"
-    ? (isSolanaAddress(contract) ? ["Solana"] : ["ETH", "BSC", "Base", "Arbitrum"])
+    ? (isSolanaAddress(contract) ? ["Solana"] : ["ETH", "BSC", "Base", "Arbitrum", "Elysium"])
     : [requestedChain];
   if (chainNames.includes("Robinhood")) throw new Error("Robinhood Chain 尚无可验证的 DexScreener 代币池来源，不能产生侦查结果。");
   const results = await Promise.allSettled(chainNames.map(async (chain) => {
@@ -997,7 +1031,7 @@ async function fetchDexPairs(contract, requestedChain) {
 }
 
 async function detectEvmContractChain(contract) {
-  const candidates = ["BSC", "ETH", "Base", "Arbitrum"];
+  const candidates = ["BSC", "ETH", "Base", "Arbitrum", "Elysium"];
   const probes = await Promise.allSettled(candidates.map(async (chain) => {
     const code = await rpcRequest(CHAINS[chain].rpc, "eth_getCode", [contract, "latest"]);
     return code && code !== "0x" ? chain : "";
@@ -1360,14 +1394,160 @@ async function findFundingSource(buyer, chain, pairAddress) {
   return { ...buyer, funding: funding ? { ...funding, usdValue: fundingUsdValue(funding, chain) } : null };
 }
 
+const SYNC_MIN = 3;
+const SYNC_BLOCK_MIN = 2;
+const SYNC_FUND_SPAN = 3 * 3600;
+const SYNC_FUND_BEFORE = 6 * 3600;
+const SYNC_FRESH = 24 * 3600;
+const FUNDER_SERVICE_SENT = 20000;
+const SYNC_RULE = `同区块买入＋同交易所出金：新钱包（第一次拿到主币或第一笔交易在买入前 ${SYNC_FRESH / 3600} 小时内）在同一区块（Solana 同一个 slot）一起买入，每个区块至少 ${SYNC_BLOCK_MIN} 个、合起来至少 ${SYNC_MIN} 个；买入前 ${SYNC_FUND_BEFORE / 3600} 小时内都从同一个交易所／高频服务地址提币，提币时间相隔 ≤ ${SYNC_FUND_SPAN / 3600} 小时。只是从同一个交易所提币不算相关；相关不代表同一个主人。`;
+
+function funderKindOf(buyer, kinds) {
+  const funding = buyer?.funding;
+  if (!funding?.counterparty) return "";
+  if (funding.publicEntity) return "public";
+  return kinds?.get(normalizeAddress(funding.counterparty))?.kind || "";
+}
+
+function isContractCode(code) {
+  const hex = String(code || "").toLowerCase();
+  return /^0x[0-9a-f]+$/.test(hex) && hex !== "0x" && !/^0xef0100[0-9a-f]{40}$/.test(hex);
+}
+
+function safeOwners(result) {
+  const hex = String(result || "").replace(/^0x/i, "");
+  if (hex.length < 192 || hex.length % 64) return false;
+  const count = parseInt(hex.slice(64, 128), 16);
+  return parseInt(hex.slice(0, 64), 16) === 32 && count >= 1 && count <= 50 && hex.length === 128 + count * 64;
+}
+
+async function classifyFundersByLibrary(buyers, chain, kinds) {
+  const counts = new Map();
+  buyers.forEach((buyer) => {
+    if (!buyer.funding?.counterparty || buyer.funding.publicEntity) return;
+    const source = normalizeAddress(buyer.funding.counterparty);
+    counts.set(source, (counts.get(source) || 0) + 1);
+  });
+  const addresses = [...counts].filter(([, n]) => n >= 2).map(([source]) => source);
+  if (!addresses.length) return kinds;
+  try {
+    const data = await libraryPost("/api/library/funder-kinds", { chain, addresses });
+    Object.entries(data.kinds || {}).forEach(([address, info]) => kinds.set(normalizeAddress(address), { kind: info.kind, note: info.note }));
+  } catch {
+    kinds.failed = true;
+  }
+  return kinds;
+}
+
+async function classifyFunders(buyers, chain) {
+  const kinds = new Map();
+  const endpoints = CHAINS[chain]?.rpcs || [CHAINS[chain]?.rpc].filter(Boolean);
+  if (chain === "Solana") return classifyFundersByLibrary(buyers, chain, kinds);
+  if (!endpoints.length) return kinds;
+  const addresses = [...new Set(buyers.filter((buyer) => buyer.funding && !buyer.funding.publicEntity)
+    .map((buyer) => normalizeAddress(buyer.funding.counterparty)).filter(isEvmAddress))];
+  if (!addresses.length) return kinds;
+  for (const rpc of endpoints) {
+    try {
+      const results = [];
+      for (let i = 0; i < addresses.length; i += 20) {
+        results.push(...await rpcBatch(rpc, addresses.slice(i, i + 20).flatMap((address) => [
+          { method: "eth_getCode", params: [address, "latest"] },
+          { method: "eth_getTransactionCount", params: [address, "latest"] },
+        ])));
+      }
+      if (results.length !== addresses.length * 2 || results.every((value) => value == null)) throw new Error("节点没有回传");
+      const contracts = addresses.filter((address, index) => isContractCode(results[index * 2]));
+      const owners = contracts.length ? await rpcBatch(rpc, contracts.map((address) => ({ method: "eth_call", params: [{ to: address, data: "0xa0e67e2b" }, "latest"] }))).catch(() => []) : [];
+      const multisig = new Set(contracts.filter((address, index) => safeOwners(owners[index])));
+      addresses.forEach((address, index) => {
+        const sent = parseInt(results[index * 2 + 1] || "", 16);
+        if (isContractCode(results[index * 2]) && !multisig.has(address)) {
+          kinds.set(address, { kind: "contract", note: "合约地址（交易路由、池子或平台合约；转来的钱多半是卖出回款）" });
+        } else if (Number.isFinite(sent) && sent >= FUNDER_SERVICE_SENT) {
+          kinds.set(address, { kind: "service", sent, note: `高频服务钱包（送出 ${sent.toLocaleString()} 笔，像交易所热钱包）` });
+        }
+      });
+      return kinds;
+    } catch {
+    }
+  }
+  kinds.failed = true;
+  return kinds;
+}
+
+function syncCandidate(buyer, kinds) {
+  const fundTs = Number(buyer.funding?.timestamp);
+  const gap = Number(buyer.timestamp) - fundTs;
+  return ["public", "service"].includes(funderKindOf(buyer, kinds)) && Number(buyer.block) > 0 && Number.isFinite(fundTs) && gap >= 0 && gap <= SYNC_FUND_BEFORE;
+}
+
+async function markFreshWallets(buyers, chain, kinds, onStatus) {
+  const groups = new Map();
+  buyers.forEach((buyer, index) => {
+    if (!syncCandidate(buyer, kinds)) return;
+    const key = `${normalizeAddress(buyer.funding.counterparty)}|${buyer.block}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(index);
+  });
+  const todo = [...groups.values()].filter((list) => list.length >= SYNC_BLOCK_MIN).flat();
+  if (!todo.length) return buyers;
+  const out = [...buyers];
+  const useExplorer = chain !== "Solana" && Boolean(CHAINS[chain]?.chainId) && explorerKey();
+  await mapLimit(todo, 3, async (index) => {
+    const buyer = out[index];
+    const tagged = (buyer.gmgn?.tags || []).some((tag) => String(tag).toLowerCase() === "fresh_wallet");
+    const firstFunding = String(buyer.funding?.provider || "").includes("首笔");
+    let firstTs = firstFunding ? Number(buyer.funding.timestamp) || null : null;
+    if (!firstTs && useExplorer) {
+      try {
+        const result = await explorerRequest(chain, { module: "account", action: "txlist", address: buyer.wallet, startblock: 0, endblock: 99999999, page: 1, offset: 1, sort: "asc" });
+        firstTs = Number(result.rows?.[0]?.timeStamp) || null;
+      } catch {
+        firstTs = null;
+      }
+    }
+    const fresh = firstTs ? Number(buyer.timestamp) - firstTs <= SYNC_FRESH : tagged ? true : null;
+    out[index] = { ...buyer, fresh, firstTxTs: firstTs };
+  }, (done, total) => onStatus?.(`正在确认同区块买入的是不是新钱包 ${done} / ${total}...`));
+  return out;
+}
+
+function fundRange(members) {
+  const times = members.map((member) => Number(member.funding.timestamp));
+  return [Math.min(...times), Math.max(...times)];
+}
+
+function densestFundWindow(members) {
+  const sorted = [...members].sort((a, b) => Number(a.funding.timestamp) - Number(b.funding.timestamp));
+  let best = [];
+  for (let i = 0, j = 0; j < sorted.length; j += 1) {
+    while (Number(sorted[j].funding.timestamp) - Number(sorted[i].funding.timestamp) > SYNC_FUND_SPAN) i += 1;
+    if (j - i + 1 > best.length) best = sorted.slice(i, j + 1);
+  }
+  return best;
+}
+
+function syncEvidence(source, members, kinds, chain) {
+  const unit = chain === "Solana" ? "slot" : "区块";
+  const blocks = new Map();
+  members.forEach((member) => blocks.set(Number(member.block), (blocks.get(Number(member.block)) || 0) + 1));
+  const blockText = [...blocks.entries()].sort((a, b) => a[0] - b[0]).map(([block, count]) => `${unit} ${block.toLocaleString()}：${count} 个`).join("；");
+  const [lo, hi] = fundRange(members);
+  const gaps = members.map((member) => Number(member.timestamp) - Number(member.funding.timestamp));
+  const label = members[0].funding.sourceLabel ? `交易所地址（GMGN 标注 ${members[0].funding.sourceLabel}）` : kinds?.get(source)?.note || "交易所／高频服务地址";
+  return `${members.length} 个早期新钱包${blocks.size === 1 ? `在同一${unit}一起买入（${blockText}）` : `分 ${blocks.size} 个${unit}成批买入（${blockText}）`}，买入前都从同一个${label} ${fullText(source)} 提币：提币时间 ${formatLocalTime(lo * 1000)}～${formatLocalTime(hi * 1000)}，距买入 ${formatElapsed(Math.min(...gaps))}～${formatElapsed(Math.max(...gaps))}。只是从同一个交易所提币不算相关；同区块买入＋同一段时间提币＋新钱包才列为相关，不代表同一个主人。`;
+}
+
 function clusterEvidenceLabel(cluster) {
   if (cluster.kind === "funding") return "同源资金";
+  if (cluster.kind === "exchange-sync") return "同区块＋同交易所出金";
   if (cluster.kind === "gmgn") return "GMGN 标签候选（非群组）";
   return "同步买入候选（非群组）";
 }
 
 function isHardCluster(cluster) {
-  return cluster?.kind === "funding";
+  return cluster?.kind === "funding" || cluster?.kind === "exchange-sync";
 }
 
 function uniqueHolding(clusters) {
@@ -1383,7 +1563,7 @@ function clusterMetrics(members) {
   };
 }
 
-function buildClusters(buyers) {
+function buildClusters(buyers, { kinds = new Map(), chain = "" } = {}) {
   const clusters = [];
   const seen = new Set();
   const pushCluster = (kind, source, members, evidence) => {
@@ -1400,7 +1580,7 @@ function buildClusters(buyers) {
   buyers.forEach((buyer) => {
     const counterparty = String(buyer.funding?.counterparty || "");
     if (!isEvmAddress(counterparty) && !isSolanaAddress(counterparty)) return;
-    if (buyer.funding.publicEntity) return;
+    if (buyer.funding.publicEntity || ["service", "contract"].includes(funderKindOf(buyer, kinds))) return;
     const source = normalizeAddress(counterparty);
     if (!groups.has(source)) groups.set(source, []);
     groups.get(source).push(buyer);
@@ -1411,6 +1591,31 @@ function buildClusters(buyers) {
     .forEach(([source, members]) => {
       pushCluster("funding", source, members, `${members.length} 个早期买入地址由同一地址 ${fullText(source)} 提供主币或稳定币；来源依据：${[...new Set(members.map((item) => item.funding?.provider || item.fundingProvider || "Explorer"))].join("、")}。`);
     });
+
+  const syncPool = new Map();
+  buyers.forEach((buyer) => {
+    if (buyer.fresh !== true || !syncCandidate(buyer, kinds)) return;
+    const source = normalizeAddress(buyer.funding.counterparty);
+    if (!syncPool.has(source)) syncPool.set(source, new Map());
+    const blocks = syncPool.get(source);
+    if (!blocks.has(Number(buyer.block))) blocks.set(Number(buyer.block), []);
+    blocks.get(Number(buyer.block)).push(buyer);
+  });
+  syncPool.forEach((blocks, source) => {
+    const parts = [...blocks.values()].map(densestFundWindow).filter((members) => members.length >= SYNC_BLOCK_MIN)
+      .sort((a, b) => fundRange(a)[0] - fundRange(b)[0]);
+    let current = [];
+    const flush = () => {
+      if (current.length >= SYNC_MIN) pushCluster("exchange-sync", source, current, syncEvidence(source, current, kinds, chain));
+      current = [];
+    };
+    parts.forEach((members) => {
+      const [lo, hi] = fundRange([...current, ...members]);
+      if (current.length && hi - lo > SYNC_FUND_SPAN) flush();
+      current.push(...members);
+    });
+    flush();
+  });
 
   const gmgnTagGroups = new Map();
   buyers.forEach((buyer) => {
@@ -1427,18 +1632,32 @@ function buildClusters(buyers) {
 
   const timeGroups = new Map();
   buyers.forEach((buyer) => {
-    const elapsed = Number(buyer.elapsed);
-    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 120) return;
-    const bucket = Math.floor(elapsed / 2) * 2;
-    if (!timeGroups.has(bucket)) timeGroups.set(bucket, []);
-    timeGroups.get(bucket).push(buyer);
+    const block = Number(buyer.block);
+    let key = "";
+    if (block > 0) {
+      key = `b:${block}`;
+    } else {
+      const elapsed = Number(buyer.elapsed);
+      if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 120) return;
+      key = `t:${Math.floor(elapsed / 2) * 2}`;
+    }
+    if (!timeGroups.has(key)) timeGroups.set(key, []);
+    timeGroups.get(key).push(buyer);
   });
+  const linked = new Set(clusters.filter(isHardCluster).flatMap((cluster) => cluster.members.map((member) => normalizeAddress(member.wallet))));
+  const unit = chain === "Solana" ? "slot" : "区块";
   [...timeGroups.entries()]
-    .filter(([, members]) => members.length >= 2)
+    .filter(([, members]) => members.length >= 2 && !members.every((member) => linked.has(normalizeAddress(member.wallet))))
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, 6)
-    .forEach(([bucket, members]) => {
-      pushCluster("timing", `开盘后 ${formatElapsed(bucket)}-${formatElapsed(bucket + 2)}`, members, `${members.length} 个早期地址集中在开盘后 ${formatElapsed(bucket)} 到 ${formatElapsed(bucket + 2)} 买入；仅为同步进场信号，不合并为捆绑群、不计入群组持仓。`);
+    .forEach(([key, members]) => {
+      const value = Number(key.slice(2));
+      if (key.startsWith("b:")) {
+        const elapsed = Math.min(...members.map((member) => Number(member.elapsed)).filter(Number.isFinite));
+        pushCluster("timing", `同一${unit} ${value.toLocaleString()}`, members, `${members.length} 个早期地址在同一${unit} ${value.toLocaleString()}（开盘后 ${formatElapsed(Number.isFinite(elapsed) ? elapsed : 0)}）买入；仅为同步进场信号，不合并为捆绑群、不计入群组持仓。`);
+      } else {
+        pushCluster("timing", `开盘后 ${formatElapsed(value)}-${formatElapsed(value + 2)}`, members, `${members.length} 个早期地址集中在开盘后 ${formatElapsed(value)} 到 ${formatElapsed(value + 2)} 买入；仅为同步进场信号，不合并为捆绑群、不计入群组持仓。`);
+      }
     });
 
   const hard = clusters.filter(isHardCluster)
@@ -1620,9 +1839,10 @@ function renderScan(report) {
   setText("top50-share-note", positionCoverage ? `${positionCoverage}/${buyers.length} 个地址有 Binance Web3 活跃持仓数据` : "Binance Web3 未回传此代币活跃持仓");
   const clusteredHolding = uniqueHolding(clusters.filter(isHardCluster));
   setText("cluster-hold", clusters.some(isHardCluster) && positionCoverage ? formatPercent(clusteredHolding) : "--");
-  const hardClusters = clusters.filter((cluster) => cluster.kind === "funding").length;
+  const hardClusters = clusters.filter(isHardCluster).length;
+  const syncClusters = clusters.filter((cluster) => cluster.kind === "exchange-sync").length;
   const candidateClusters = clusters.length - hardClusters;
-  setText("cluster-hold-note", clusters.length ? `${hardClusters} 组同源资金（持仓去重后合计）；另有 ${candidateClusters} 组 GMGN / 同步信号，未计入` : report.fundingStatus === "missing-key" ? "未查资金源：需要 Explorer Key" : report.fundingStatus === "unsupported" ? "Solana 资金源追查目前未接入，不创建推测群组" : report.fundingStatus === "partial" ? "Explorer / GMGN 部分成功，但未形成群组" : report.fundingStatus === "gmgn" ? "GMGN 已查，未发现至少两个地址共用首笔主币来源或同步候选" : "已查资金源，未发现同一来源资助至少两个早期地址");
+  setText("cluster-hold-note", clusters.length ? `${hardClusters - syncClusters} 组同源资金${syncClusters ? `、${syncClusters} 组同区块＋同交易所出金` : ""}（持仓去重后合计）；另有 ${candidateClusters} 组 GMGN / 同步信号，未计入${report.funderCheck === "failed" ? "；资金来源种类没查到（公开节点失败），交易所热钱包或合约给的钱可能被当成同源" : ""}` : report.fundingStatus === "missing-key" ? "未查资金源：需要 Explorer Key" : report.fundingStatus === "unsupported" ? "Solana 资金源追查目前未接入，不创建推测群组" : report.fundingStatus === "partial" ? "Explorer / GMGN 部分成功，但未形成群组" : report.fundingStatus === "gmgn" ? "GMGN 已查，未发现至少两个地址共用首笔主币来源或同步候选" : "已查资金源，未发现同一来源资助至少两个早期地址");
   const fundingSourceStatus = fundingStatusText(report.fundingStatus);
   const gmgnStatus = report.gmgn?.response?.status === "complete" ? "GMGN 完成" : report.gmgn?.response?.ok ? "GMGN 部分成功" : "GMGN 未取得";
   setText("data-source-status", `${market.source || "DexScreener"} / ${early.provider} / Binance Web3 / ${gmgnStatus} / 资金源：${fundingSourceStatus}；${early.truncated ? "历史笔数已达安全上限" : "查找范围完整"}`);
@@ -1632,7 +1852,8 @@ function renderScan(report) {
   if (earlyBody) {
     earlyBody.innerHTML = buyers.length ? buyers.map((buyer) => {
       const position = buyer.position;
-      const source = buyer.funding ? `${walletCell(buyer.funding.counterparty)}${buyer.funding.sourceLabel ? `<small>GMGN 标注：${escapeHtml(buyer.funding.sourceLabel)}（公开实体出金，不列同源群组）</small>` : ""}` : buyer.fundingError ? `资金源 API 查找失败：${escapeHtml(buyer.fundingError)}` : ["missing-key", "unsupported"].includes(report.fundingStatus) ? fundingUnavailableText(report.fundingStatus) : "已查，无可验证关联";
+      const funderNote = buyer.funding && !buyer.funding.sourceLabel ? report.funderKinds?.[normalizeAddress(buyer.funding.counterparty)]?.note || "" : "";
+      const source = buyer.funding ? `${walletCell(buyer.funding.counterparty)}${buyer.funding.sourceLabel ? `<small>GMGN 标注：${escapeHtml(buyer.funding.sourceLabel)}（公开实体出金，不列同源群组）</small>` : ""}${funderNote ? `<small>${escapeHtml(funderNote)}：不列同源资金</small>` : ""}` : buyer.fundingError ? `资金源 API 查找失败：${escapeHtml(buyer.fundingError)}` : ["missing-key", "unsupported"].includes(report.fundingStatus) ? fundingUnavailableText(report.fundingStatus) : "已查，无可验证关联";
       const tags = [];
       const group = clusterByWallet.get(normalizeAddress(buyer.wallet));
       if (group) tags.push(dataTag(`群组 ${group}`, "linked"));
@@ -1713,13 +1934,13 @@ function renderClusters(report) {
   if (body) {
     body.innerHTML = clusters.length ? clusters.map((cluster) => `<tr>
       <td>${isHardCluster(cluster) ? "群组 " : ""}${cluster.id}</td><td>${cluster.members.length}</td><td>${escapeHtml(cluster.evidence)}</td>
-      <td>${formatPercent(cluster.holding)}</td><td>${formatMoney(cluster.pnl, chain)}</td><td>${dataTag(clusterEvidenceLabel(cluster), cluster.kind === "funding" ? "linked" : "candidate")}</td>
+      <td>${formatPercent(cluster.holding)}</td><td>${formatMoney(cluster.pnl, chain)}</td><td>${dataTag(clusterEvidenceLabel(cluster), isHardCluster(cluster) ? "linked" : "candidate")}</td>
     </tr>`).join("") : '<tr><td colspan="6">未发现同源资金、GMGN 捆绑标签或同步买入候选。</td></tr>';
   }
   const cards = $("cluster-cards");
   if (!cards) return;
   cards.innerHTML = clusters.length ? clusters.map((cluster) => `<article class="cluster-card">
-    <header><h3>${isHardCluster(cluster) ? "群组 " : ""}${cluster.id}</h3>${dataTag(clusterEvidenceLabel(cluster), cluster.kind === "funding" ? "linked" : "candidate")}</header>
+    <header><h3>${isHardCluster(cluster) ? "群组 " : ""}${cluster.id}</h3>${dataTag(clusterEvidenceLabel(cluster), isHardCluster(cluster) ? "linked" : "candidate")}</header>
     <p>${escapeHtml(cluster.evidence)}</p>
     <dl><div><dt>地址数</dt><dd>${cluster.members.length}</dd></div><div><dt>估算持仓</dt><dd>${formatPercent(cluster.holding)}</dd></div><div><dt>估算 PnL</dt><dd>${formatMoney(cluster.pnl, chain)}</dd></div></dl>
     <button class="cluster-expand" type="button" data-cluster="${cluster.id}" aria-expanded="false">展开地址</button>
@@ -1766,7 +1987,7 @@ function renderFocus(report) {
   const summary = $("focus-summary");
   if (summary) {
     const items = [
-      source ? ["主要同源资金", source] : null,
+      source ? [report.clusters.find(isHardCluster)?.kind === "exchange-sync" ? "同区块群组的提币来源" : "主要同源资金", source] : null,
       earliest ? ["最早买入", earliest.wallet] : null,
       best ? ["最高估算盈利", best.wallet] : null,
     ].filter(Boolean);
@@ -1776,7 +1997,7 @@ function renderFocus(report) {
   if (!list) return;
   const entries = [];
   const firstHard = report.clusters.find(isHardCluster);
-  if (firstHard) entries.push(["同源资金群组", firstHard.source, firstHard.evidence, "查看该来源的所有转出与交易哈希"]);
+  if (firstHard) entries.push([`${clusterEvidenceLabel(firstHard)}群组`, firstHard.source, firstHard.evidence, "查看该来源的所有转出与交易哈希"]);
   if (best) entries.push(["高盈利地址", best.wallet, `估算 PnL ${formatMoney(best.position.totalPnl, report.chain)}，ROI ${formatPercent(best.position.roi)}`, "估算来自 Binance Web3 汇总成本法，不当作税务损益"]);
   if (earliest) entries.push(["最早买入地址", earliest.wallet, `开盘后 ${formatElapsed(earliest.elapsed)} 首次收到池子转出的代币`, "确认交易是否为实际 swap，而非路由或内部转帐"]);
   list.innerHTML = entries.map(([label, address, reason, note]) => `<li><span>${escapeHtml(label)}</span><strong>${walletCell(address)}</strong><p>${escapeHtml(reason)}</p><small>${escapeHtml(note)}</small></li>`).join("");
@@ -1876,9 +2097,13 @@ async function runCaScan(event) {
     }
     buyers = buyers.map((buyer) => buyer.error ? { wallet: "", elapsed: 0, rank: 0, position: null, error: buyer.error } : buyer).filter((buyer) => buyer.wallet);
     buyers = mergeGmgnIntoBuyers(buyers, gmgn, chain);
-    const clusters = buildClusters(buyers);
+    setStatus("scan-status", "正在确认资金来源是不是合约或交易所热钱包...");
+    const funderKinds = await classifyFunders(buyers, chain);
+    buyers = await markFreshWallets(buyers, chain, funderKinds, (message) => setStatus("scan-status", message));
+    const clusters = buildClusters(buyers, { kinds: funderKinds, chain });
     if (gmgn.wallets.some((wallet) => wallet.funding) && ["missing-key", "unsupported"].includes(fundingStatus)) fundingStatus = "gmgn";
-    runtime.scan = { market, contract, chain, windowMinutes, early, buyers, clusters, fundingStatus, gmgn, queriedAt: Date.now(), status: "complete" };
+    runtime.scan = { market, contract, chain, windowMinutes, early, buyers, clusters, fundingStatus, gmgn, queriedAt: Date.now(), status: "complete",
+      funderKinds: Object.fromEntries(funderKinds), funderCheck: funderKinds.failed ? "failed" : "ok" };
     renderScan(runtime.scan);
     notifyParent("partial", { section: "scan" });
     await syncWalletLibrary(runtime.scan);
@@ -2695,9 +2920,9 @@ async function runSourceTrace(event) {
       hitLimit: false,
       maxNodes: 30,
       errors: [],
-      provider: chain === "Robinhood" ? "未查找（Robinhood Explorer 未接入）" : "未查找（缺 Explorer Key）",
+      provider: ["Robinhood", "Elysium"].includes(chain) ? `未查找（${chain} Explorer 未接入）` : "未查找（缺 Explorer Key）",
     };
-    const graphPromiseBase = chain === "Robinhood" || (chain !== "Solana" && !explorerKey())
+    const graphPromiseBase = ["Robinhood", "Elysium"].includes(chain) || (chain !== "Solana" && !explorerKey())
       ? Promise.resolve(emptyGraph)
       : chain === "Solana"
         ? traceSolanaGraph(address, direction, assetMode, (message) => setStatus("trace-status", message))
@@ -3148,7 +3373,7 @@ function buildLibraryPayload(report) {
   const now = Math.floor(Date.now() / 1000);
   const hardClusters = (report.clusters || []).filter(isHardCluster);
   const clusterOf = new Map();
-  hardClusters.forEach((cluster) => cluster.members.forEach((member) => clusterOf.set(normalizeAddress(member.wallet), `${cluster.id}:${cluster.source}`)));
+  hardClusters.forEach((cluster) => cluster.members.forEach((member) => clusterOf.set(normalizeAddress(member.wallet), `${cluster.id}:${cluster.kind === "exchange-sync" ? "sync:" : ""}${cluster.source}`)));
   const gmgnWallets = report.gmgn?.wallets || [];
   const gmgnBy = new Map(gmgnWallets.map((wallet) => [normalizeAddress(wallet.wallet), wallet]));
   const topProfit = [...gmgnWallets].filter((wallet) => Number(wallet.totalPnl) > 0).sort((a, b) => b.totalPnl - a.totalPnl).slice(0, 50);
@@ -3447,10 +3672,11 @@ async function openLibraryWallet(chain, address) {
   }
 }
 
-const WALLET_LIB_CHAINS = { evm: ["BSC", "Robinhood"], sol: ["Solana"] };
+const WALLET_LIB_CHAINS = { evm: ["BSC", "Robinhood", "Elysium"], sol: ["Solana"] };
 function libChainName(chain) {
   const c = String(chain || "").trim().toLowerCase();
-  return c.startsWith("bsc") || c === "bnb" ? "BSC" : c.startsWith("sol") ? "Solana" : c.startsWith("robin") || c === "rh" ? "Robinhood" : "";
+  return c.startsWith("bsc") || c === "bnb" ? "BSC" : c.startsWith("sol") ? "Solana" : c.startsWith("robin") || c === "rh" ? "Robinhood"
+    : c.startsWith("elys") ? "Elysium" : "";
 }
 function linkReviewsHtml(reviews) {
   if (!reviews?.length) return "";
@@ -3497,7 +3723,7 @@ async function openWalletEditor(address, chain) {
     const labelsHtml = found.length > 1
       ? found.map((d) => `<p class="muted">${escapeHtml(d.wallet.chain)} 的标签</p>${libraryCardHtml(d.wallet.card)}${libraryLabelGroupsHtml(d.wallet.labels, d.wallet.manualLabels)}`).join("")
       : w ? libraryCardHtml(w.card) + libraryLabelGroupsHtml(w.labels, w.manualLabels) : "";
-    body.innerHTML = `<div class="d-addr"><span class="chain-tag">${escapeHtml(evm ? "BSC／Robinhood" : current)}</span>${plainAddressCell(key)}</div>
+    body.innerHTML = `<div class="d-addr"><span class="chain-tag">${escapeHtml(evm ? "BSC／Robinhood／Elysium" : current)}</span>${plainAddressCell(key)}</div>
       <p class="muted">${failed ? `读取钱包库失败：${escapeHtml(failed)}` : w ? `钱包库：${where}。` : "钱包库还没有这个地址，保存后会添加一笔（只存你的标签和备注）。"}${evm ? " BSC 和 Robinhood 是同一个地址，标签和备注两边共用。" : ""}</p>
       ${own ? `<p>你的私人标签：<strong>${escapeHtml(own.label)}</strong>${own.group && own.group !== own.label ? `（群组 ${escapeHtml(own.group)}）` : ""}</p>` : ""}
       ${labelsHtml}
@@ -3599,7 +3825,7 @@ document.addEventListener("click", async (event) => {
   const address = el.dataset.walletStar;
   const key = starKey(address);
   const next = walletStars.state.get(key) === 1 ? 0 : 1;
-  const chain = !/^0x/i.test(address) ? "sol" : walletEditChain(el, address) === "Robinhood" ? "robinhood" : "bsc";
+  const chain = !/^0x/i.test(address) ? "sol" : ({ Robinhood: "robinhood", Elysium: "elysium" })[walletEditChain(el, address)] || "bsc";
   el.disabled = true;
   try {
     await libraryPost("/api/smart/watch", { chain, address: key, watch: next });
@@ -3755,7 +3981,7 @@ async function traceDownstreamStableLogs(chain, address, onStatus, blockWindow =
       failedChunks.length = 0;
       (logs || []).forEach((log) => {
         const to = `0x${String(log.topics?.[2] || "").slice(26)}`;
-        hops.push({ depth: 1, direction: "下游", from: address, to, asset: token === config.stableContracts[0] ? "USDT" : token === config.stableContracts[1] ? "USDC" : "USD1", amount: Number(BigInt(log.data || "0x0")) / 1e18, hash: log.transactionHash, timestamp: null, block: parseInt(log.blockNumber, 16), provider: "公开 RPC eth_getLogs", entity: entityLabelOf(to) });
+        hops.push({ depth: 1, direction: "下游", from: address, to, asset: config.stableSymbols?.[token] || (token === config.stableContracts[0] ? "USDT" : token === config.stableContracts[1] ? "USDC" : "USD1"), amount: Number(BigInt(log.data || "0x0")) / 10 ** (config.stableDecimals?.[token] ?? 18), hash: log.transactionHash, timestamp: null, block: parseInt(log.blockNumber, 16), provider: "公开 RPC eth_getLogs", entity: entityLabelOf(to) });
       });
     } catch (error) {
       gaps.push(`稳定币 ${fullText(token)} 下游查找失败：${error.message}`);

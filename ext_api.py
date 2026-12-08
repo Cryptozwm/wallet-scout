@@ -20,16 +20,17 @@ HOLDERS_FAIL_TTL = 30
 HOLDERS_MIN_REFRESH = 60
 MAX_ADDRESSES = 400
 SIGNAL_HOURS = 6
-EVM_SM = ("bsc", "robinhood")
+EVM_SM = ("bsc", "robinhood", "elysium")
 
 CHAINS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "bsc": ("bsc", "bsc", ("BSC", "Robinhood")),
-    "robinhood": ("robinhood", "robinhood", ("Robinhood", "BSC")),
+    "bsc": ("bsc", "bsc", ("BSC", "Robinhood", "Elysium")),
+    "robinhood": ("robinhood", "robinhood", ("Robinhood", "BSC", "Elysium")),
+    "elysium": ("elysium", "elysium", ("Elysium", "BSC", "Robinhood")),
     "sol": ("sol", "sol", ("Solana",)),
-    "base": ("base", "", ("Base", "BSC", "Robinhood")),
-    "eth": ("eth", "", ("ETH", "BSC", "Robinhood")),
+    "base": ("base", "", ("Base", "BSC", "Robinhood", "Elysium")),
+    "eth": ("eth", "", ("ETH", "BSC", "Robinhood", "Elysium")),
 }
-ALIASES = {"bnb": "bsc", "bsc": "bsc", "rh": "robinhood", "robinhood": "robinhood", "sol": "sol", "solana": "sol",
+ALIASES = {"bnb": "bsc", "bsc": "bsc", "rh": "robinhood", "robinhood": "robinhood", "elysium": "elysium", "sol": "sol", "solana": "sol",
            "base": "base", "eth": "eth", "ethereum": "eth"}
 STRENGTH_RANK = {"weak": 1, "medium": 2, "strong": 3}
 AVOID_KINDS = {"bundle", "bad", "bot"}
@@ -43,7 +44,7 @@ _holder_locks: dict[str, threading.Lock] = {}
 def _spec(chain: Any) -> tuple[str, tuple[str, str, tuple[str, ...]]]:
     key = ALIASES.get(str(chain or "").strip().lower())
     if not key:
-        raise ValueError("不支持这条链（支持 BSC、SOL、Robinhood、Base、ETH）")
+        raise ValueError("不支持这条链（支持 BSC、SOL、Robinhood、Elysium、Base、ETH）")
     return key, CHAINS[key]
 
 
@@ -59,7 +60,7 @@ def _valid(key: str, address: str) -> bool:
 
 def _family_chains(spec: tuple[str, str, tuple[str, ...]], address: str) -> tuple[str, ...]:
     if address.startswith("0x"):
-        return tuple(c for c in spec[2] if c != "Solana") or ("BSC", "Robinhood")
+        return tuple(c for c in spec[2] if c != "Solana") or wl.EVM_CHAINS
     return ("Solana",)
 
 
@@ -253,7 +254,8 @@ def _holders_for(gslug: str, ca: str, fetch: Callable[[str, str], Any], refresh:
         now = time.time()
         hit = _holders.get(key)
         if hit and (hit["exp"] > now and not refresh or refresh and now - hit["meta"].get("at", 0) < HOLDERS_MIN_REFRESH):
-            return hit["list"], {**hit["meta"], "cached": True}
+            seeded = hit["meta"].pop("seeded", False)
+            return hit["list"], {**hit["meta"], "cached": True, "seeded": seeded}
         try:
             items = _parse_holders(fetch(gslug, ca))
             meta = {"ok": True, "at": int(now), "count": len(items), "source": "GMGN 前 100 持仓", "ttl": HOLDERS_TTL}
@@ -270,6 +272,41 @@ def _holders_for(gslug: str, ca: str, fetch: Callable[[str, str], Any], refresh:
             for old in sorted(_holders, key=lambda k: _holders[k]["exp"])[:100]:
                 _holders.pop(old, None)
         return entry["list"], {**entry["meta"], "cached": False}
+
+
+def _seed_holders(gslug: str, ca: str, items: list[dict[str, Any]], at: int) -> None:
+    key = f"{gslug}:{ca}"
+    with _lock:
+        hit = _holders.get(key)
+        if hit and hit["meta"].get("at", 0) >= at:
+            return
+        _holders[key] = {"list": items, "exp": at + HOLDERS_TTL,
+                         "meta": {"ok": True, "at": int(at), "count": len(items), "source": "GMGN 前 100 持仓（信号快照时抓的）",
+                                  "ttl": HOLDERS_TTL, "seeded": True}}
+
+
+def _flow(info: dict[str, dict[str, Any]], trades: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    sm_wallets = [a for a in trades if a in info and (info[a]["sm"] or {}).get("watch")]
+    return {"wallets": len(sm_wallets), "buy": round(sum(trades[a]["buy"] for a in sm_wallets), 2),
+            "sell": round(sum(trades[a]["sell"] for a in sm_wallets), 2),
+            "last": max((trades[a]["last"] for a in sm_wallets), default=None)}
+
+
+def signal_snapshot(sig: dict[str, Any], raw: Any, at: int) -> int | None:
+    import holder_snaps
+    key, spec = _spec(sig["chain"])
+    ca = _addr(sig["ca"])
+    holders = _parse_holders(raw)
+    if not holders:
+        raise RuntimeError("GMGN 没回前 100 持有人")
+    _seed_holders(spec[0], ca, holders, at)
+    conn = _connect()
+    try:
+        info, ctx = _describe(conn, key, spec, ca, [h["address"] for h in holders])
+    finally:
+        conn.close()
+    return holder_snaps.save("signal", key, ca, str(sig.get("symbol") or ""), holders, info, at,
+                             flow=_flow(info, ctx["trades"]), signal=sig)
 
 
 def _signal_rows(conn: sqlite3.Connection, sql: str, args: tuple[Any, ...]) -> list[dict[str, Any]]:
@@ -470,7 +507,7 @@ def token(payload: dict[str, Any], fetch_holders: Callable[[str, str], Any] | No
     hmeta: dict[str, Any] = {"ok": False, "skipped": True}
     if payload.get("holders", True) is not False and fetch_holders is not None:
         holders, hmeta = _holders_for(spec[0], ca, fetch_holders, payload.get("refresh") is True)
-    if holders and hmeta.get("ok") and not hmeta.get("cached"):
+    if holders and hmeta.get("ok") and (not hmeta.get("cached") or hmeta.get("seeded")):
         try:
             hmeta["namesSaved"] = _persist_holder_names(holders)
         except Exception as exc:
@@ -494,7 +531,13 @@ def token(payload: dict[str, Any], fetch_holders: Callable[[str, str], Any] | No
     others = sorted((a for a in info if a not in top), key=order)
     token_row = ctx["token"]
     symbol = (token_row["symbol"] if token_row is not None else "") or (smtok or {}).get("symbol") or (signals[0]["symbol"] if signals else "")
-    sm_wallets = [a for a, t in trades.items() if a in info and (info[a]["sm"] or {}).get("watch")]
+    flow = _flow(info, trades)
+    if holders and hmeta.get("ok") and not hmeta.get("cached"):
+        try:
+            import holder_snaps
+            hmeta["snap"] = holder_snaps.save("panel", key, ca, symbol, holders, info, int(hmeta.get("at") or time.time()), flow=flow)
+        except Exception as exc:
+            hmeta["snapError"] = str(exc)[:120]
     return {
         "ok": True, "version": VERSION, "chain": key, "ca": ca, "symbol": symbol,
         "holders": [{**h, "hit": h["address"] in info} for h in holders], "holdersMeta": hmeta,
@@ -506,9 +549,7 @@ def token(payload: dict[str, Any], fetch_holders: Callable[[str, str], Any] | No
             "smart": sum(bool((info[h["address"]]["sm"] or {}).get("watch")) for h in hits_top),
             "libForCa": len(apps), "others": len(others),
         },
-        "smFlow": {"wallets": len(sm_wallets), "buy": round(sum(trades[a]["buy"] for a in sm_wallets), 2),
-                   "sell": round(sum(trades[a]["sell"] for a in sm_wallets), 2),
-                   "last": max((trades[a]["last"] for a in sm_wallets), default=None)},
+        "smFlow": flow,
         "signals": signals, "market": smtok,
         "tokenInfo": {"athMc": _num(token_row["ath_mc"]), "launchTs": token_row["launch_ts"], "writtenAt": token_row["written_at"]}
         if token_row is not None else None,
@@ -609,7 +650,7 @@ def tag(payload: dict[str, Any]) -> dict[str, Any]:
     if not label or any(ord(ch) < 32 for ch in label):
         raise ValueError("标签是空的")
     on = payload.get("on") is not False
-    chain = "Solana" if not address.startswith("0x") else ("Robinhood" if key == "robinhood" else "BSC")
+    chain = "Solana" if not address.startswith("0x") else {"robinhood": "Robinhood", "elysium": "Elysium"}.get(key, "BSC")
     now = int(time.time())
     created = False
     with wl.LOCK:
@@ -653,8 +694,13 @@ def ping() -> dict[str, Any]:
     with _lock:
         names_stats = json.loads(json.dumps(_names_stats))
     import smart_money
+    try:
+        import holder_snaps
+        snaps: Any = holder_snaps.stats()
+    except Exception as exc:
+        snaps = {"error": str(exc)[:120]}
     return {"ok": True, "service": "wallet-ext", "version": VERSION, "now": int(time.time()), "names": names_stats,
-            "pumpHot": smart_money.pump_feed_status()}
+            "pumpHot": smart_money.pump_feed_status(), "snaps": snaps}
 
 
 def handle(path: str, payload: dict[str, Any], fetch_holders: Callable[[str, str], Any] | None = None) -> dict[str, Any]:
