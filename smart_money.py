@@ -42,6 +42,21 @@ BASE_TOKENS = {
     "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
     "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
 }
+NON_MEME_TOKENS = {
+    "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
+    "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+    "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+    "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+}
+
+
+def non_meme(chain: str, ca: str, symbol: Any = "") -> bool:
+    if ca in BASE_TOKENS or ca in NON_MEME_TOKENS:
+        return True
+    sym = str(symbol or "").strip()
+    return chain == "sol" and ca.startswith("Xs") and not ca.endswith("pump") and len(sym) >= 2 and sym.endswith("x")
+
+
 KEEP_SECONDS = 3 * 86400
 TRADE_ARCHIVE_SECONDS = 30 * 86400
 FOLLOW_DELAY = 60
@@ -217,7 +232,7 @@ SIGNAL_RULES = [
     f"评分风格是「发币方」或「机器人」的再乘 {SIGNAL['badStyleFactor']:g}；你标的高手 +{SIGNAL['allyBonus']:g}，标内幕／庄的至少 {SIGNAL['insiderMin']:g}",
     f"「有份量」＝份量 {SIGNAL['solidWeight']:g} 以上",
     f"买了又卖掉 {SIGNAL['exitShare']:.0%} 以上的算「已出场」：份量只算 {SIGNAL['exitedWeight']:.0%}，也不算进有份量的钱包数",
-    f"每个钱包在时间窗内的买进要到筛选里的「单笔至少」（预设 ${SIGNAL_LOG_MIN_USD:,.0f}）才算；只看发射台出来的币（筛选可以关）、市值 {MAX_MEME_MCAP / 1e8:g} 亿以下；筛选的「市值上限」可以再压低（预设不限），不知道市值的照样列",
+    f"每个钱包在时间窗内的买进要到筛选里的「单笔至少」（预设 ${SIGNAL_LOG_MIN_USD:,.0f}）才算；只看发射台出来的币（筛选可以关）、市值 {MAX_MEME_MCAP / 1e8:g} 亿以下；包装币（WBTC 之类）和代币化股票（NVDAx 之类）不列；筛选的「市值上限」可以再压低（预设不限），不知道市值的照样列",
     "你标成捆绑／恶／机器人的钱包不算份量，只当警示；标「我」的、静音的完全排除",
     f"还拿着的钱包里有机器人会标警示；筛选打开「排除有机器人的信号」就不列（覆盘照样记）。机器人＝评分时查到 30 天买卖 {SIGNAL_BOT_TRADES:,} 笔以上，"
     f"或最近 3 天的动态里至少 {FLIP_MIN_TOKENS} 颗币买过又卖过、{FLIP_SHARE:.0%} 以上买进后不到 {FLIP_SECONDS} 秒就卖（秒卖，每 {FLIP_CACHE_SECONDS // 60} 分钟重算）",
@@ -719,6 +734,8 @@ class Tracker:
         self.scored: list[float] = []
         self.pnl_checked: list[float] = []
         self.last_error = ""
+        self.last_error_at = 0.0
+        self.last_error_key = ""
         self.mine: dict[str, Any] = {"running": False}
         self.mine_fomo: dict[tuple[str, str], dict[str, Any]] = {}
         self.next_log = 0.0
@@ -738,15 +755,23 @@ class Tracker:
         self.thread = threading.Thread(target=self.run, name="smart-money", daemon=True)
         self.thread.start()
 
+    def _fail(self, key: str, message: str) -> None:
+        self.last_error, self.last_error_at, self.last_error_key = message, time.time(), key
+
+    def _ok(self, key: str) -> None:
+        if self.last_error_key == key:
+            self.last_error, self.last_error_at, self.last_error_key = "", 0.0, ""
+
     def run(self) -> None:
         while not self.stop.is_set():
             try:
                 if not self.paused and self.gmgn.key_provider():
                     self.tick()
+                    self._ok("tick")
             except RateLimited as exc:
-                self.last_error = str(exc)
+                self._fail("tick", str(exc))
             except Exception as exc:
-                self.last_error = str(exc)[:200]
+                self._fail("tick", str(exc)[:200])
             self.stop.wait(1.0)
 
     def tick(self) -> None:
@@ -759,20 +784,23 @@ class Tracker:
             prune()
             try:
                 backfill_follow()
+                self._ok("follow")
             except Exception as exc:
-                self.last_error = f"补算跟着聪明钱卖失败：{str(exc)[:120]}"
+                self._fail("follow", f"补算跟着聪明钱卖失败：{str(exc)[:120]}")
         if now >= self.next_price:
             self.next_price = now + 30
             try:
                 refresh_prices()
+                self._ok("price")
             except Exception as exc:
-                self.last_error = f"价格更新失败：{str(exc)[:120]}"
+                self._fail("price", f"价格更新失败：{str(exc)[:120]}")
         if now >= self.next_log:
             try:
                 self.log_signals()
+                self._ok("log")
             except Exception as exc:
                 self.next_log = now + 60
-                self.last_error = f"信号纪录失败：{str(exc)[:120]}"
+                self._fail("log", f"信号纪录失败：{str(exc)[:120]}")
         if self.log_caught_up and now >= self.next_review_check:
             self.next_review_check = now + 60
             slot, _ = review_slot(now)
@@ -1136,7 +1164,7 @@ class Tracker:
         tokens: list[dict[str, Any]] = []
         for r in rows or []:
             ca = norm_addr(r.get("address"))
-            if not ca or r.get("is_honeypot") in (1, True, "1"):
+            if not ca or r.get("is_honeypot") in (1, True, "1") or non_meme(chain, ca, r.get("symbol")):
                 continue
             tokens.append({"ca": ca, "symbol": str(r.get("symbol") or "")[:40], "open": int(num(r.get("open_timestamp") or r.get("creation_timestamp"))),
                            "ath": num(r.get("history_highest_market_cap")), "supply": num(r.get("total_supply")),
@@ -1512,7 +1540,7 @@ class Tracker:
 
         c = db(counts)
         return {"running": bool(self.thread and self.thread.is_alive()), "paused": self.paused, "keyOk": bool(self.gmgn.key_provider()),
-                "startedAt": self.started_at, "lastError": self.last_error, "gmgn": self.gmgn.snapshot(),
+                "startedAt": self.started_at, "lastError": self.last_error, "lastErrorAt": self.last_error_at or None, "gmgn": self.gmgn.snapshot(),
                 "feeds": [{k: v for k, v in f.items() if k in ("chain", "kind", "interval", "lastAt", "lastNew", "lastCount", "gap", "error")} for f in self.feeds.values()],
                 "screen": {k: {"lastAt": v["lastAt"], "active": v["active"], "error": v["error"]} for k, v in self.screen.items()},
                 "watchPollsHour": len(self.watch_polls), "scoredHour": len(self.scored), "pnlCheckedHour": len(self.pnl_checked), "mine": dict(self.mine),
@@ -1833,7 +1861,7 @@ def pump_hot(chain: str, on_wait: Callable[[], None] | None = None) -> list[dict
     out = []
     for e in data.get("entries") or []:
         ca = norm_addr(e.get("m"))
-        if not fits_chain(chain, ca) or ca in BASE_TOKENS:
+        if not fits_chain(chain, ca) or non_meme(chain, ca, e.get("t")):
             continue
         age = int(num(e.get("age")))
         out.append({"ca": ca, "symbol": str(e.get("t") or "")[:40], "open": server_now - age if age else 0, "ath": num(e.get("ath")),
@@ -2499,7 +2527,7 @@ def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None
             else:
                 continue
             tok = token_rows.get((c, ca))
-            if ca in BASE_TOKENS or (launchpad_only and not (tok is not None and tok["launchpad"])):
+            if non_meme(c, ca, (tok["symbol"] if tok is not None else "") or g["symbol"]) or (launchpad_only and not (tok is not None and tok["launchpad"])):
                 continue
             last_price = (g["last"] or {}).get("price") or 0
             cur, cur_src = last_price, "最近一笔聪明钱成交"

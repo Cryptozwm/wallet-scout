@@ -253,7 +253,8 @@ function renderStatus() {
     $("status-title").textContent = "收集中";
     $("status-note").textContent = `已存 ${t.trades.toLocaleString()} 笔交易，评过 ${t.scored.toLocaleString()} 个钱包`;
   }
-  const names = { "sol:smartmoney": "SOL 聪明钱", "bsc:smartmoney": "BSC 聪明钱", "sol:kol": "SOL KOL", "bsc:kol": "BSC KOL" };
+  const names = { "sol:smartmoney": "SOL 聪明钱", "bsc:smartmoney": "BSC 聪明钱", "sol:kol": "SOL KOL", "bsc:kol": "BSC KOL",
+    "elysium:smartmoney": "Elysium 聪明钱", "elysium:kol": "Elysium KOL" };
   for (const f of t.feeds) {
     const key = `${f.chain}:${f.kind}`;
     const chip = h("span", { class: `chip${f.error ? " is-err" : f.gap ? " is-warn" : ""}`, title: f.error || (f.gap ? "两次抓取之间可能有漏，已自动缩短间隔" : `每 ${f.interval} 秒抓一次`) },
@@ -265,7 +266,11 @@ function renderStatus() {
   if (t.scoreQueue) chips.append(h("span", { class: "chip", title: "排队等着用 GMGN 30 天数据评分：新钱包、和评过分满 7 天又有新买单的；RH 钱包要在 RH 有交易才评，没交易的不算在这里" }, "待评分", h("b", { text: String(t.scoreQueue) })));
   if (t.pnlDue) chips.append(h("span", { class: "chip", title: "30 天盈利超过 7 天没查的钱包，背景每分钟最多重查一个（盈利等级用，不影响信号）" }, "待重查盈利", h("b", { text: String(t.pnlDue) })));
   if (t.gmgn.remaining != null) chips.append(h("span", { class: "chip", title: "GMGN 免费额度很紧，背景收集会留一点给一键分析" }, "GMGN 额度", h("b", { text: `${t.gmgn.remaining}/5` })));
-  if (t.lastError && !t.gmgn.blockedUntil) chips.append(h("span", { class: "chip is-err", title: t.lastError, text: t.lastError.slice(0, 40) }));
+  if (t.lastError && !t.gmgn.blockedUntil) {
+    const when = t.lastErrorAt ? ago(Math.floor(t.lastErrorAt)) : "";
+    chips.append(h("span", { class: "chip is-err", title: when ? `${t.lastError}（${when}）` : t.lastError },
+      t.lastError.slice(0, 40), when ? h("b", { text: when }) : ""));
+  }
 }
 
 function renderRules() {
