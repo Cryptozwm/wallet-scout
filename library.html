@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   <title>钱包库｜MEME 钱包侦查</title>
   <script src="./theme-boot.js?v=20261025-ui"></script>
-  <link rel="stylesheet" href="./app.css?v=20261220-sort">
+  <link rel="stylesheet" href="./app.css?v=20261220-auto">
 </head>
 <body data-page="library">
   <nav class="rail" aria-label="主要功能">
@@ -52,9 +52,10 @@
             <div class="lib-bm-text">
               <strong>pump.fun 帐号总盈亏</strong>
               <span id="lib-bm-pump" aria-live="polite">读取进度…</span>
+              <span class="lib-bm-auto" id="lib-pump-auto" hidden></span>
               <span class="lib-bm-run" id="lib-pump-msg" role="status" aria-live="polite" hidden></span>
               <div class="lib-pump-bar" id="lib-pump-bar" role="progressbar" aria-label="更新盈利进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span id="lib-pump-bar-fill"></span></div>
-              <small>按一下，本机服务会在背景直接读 pump.fun 公开的持仓清单，一位一位算总盈亏、每 5 位存回钱包库；这页关掉也照跑，跑的时候按钮会变「停止」。pump.fun 挡下服务器时才要用书签：把<a class="bm-link" id="lib-bm-pnl" href="./pump-sync.html" title="按住拖到书签列">盈利</a>按住拖到书签列，到任何 pump.fun 页按一下。</small>
+              <small>每天会自动跑一次，要马上更新就按一下。本机服务在背景直接读 pump.fun 公开的持仓清单，一位一位算总盈亏、每 5 位存回钱包库；这页关掉也照跑，跑的时候按钮会变「停止」。pump.fun 挡下服务器时才要用书签：把<a class="bm-link" id="lib-bm-pnl" href="./pump-sync.html" title="按住拖到书签列">盈利</a>按住拖到书签列，到任何 pump.fun 页按一下。</small>
             </div>
           </div>
           <div class="lib-bm-main">
@@ -63,7 +64,7 @@
               <strong>FOMO 排行榜盈利</strong>
               <span id="lib-fomo-stored" aria-live="polite">读取中…</span>
               <span class="lib-bm-run" id="lib-fomo-msg" role="status" aria-live="polite" hidden></span>
-              <small>按一下，插件会用你 Chrome 登录的 FOMO 读 24 小时／7 天／30 天／全部四个榜，把每个人 FOMO 自己算的盈利存进钱包库（导出到 DeBot／GMGN 的总盈利门槛会用到），顺便绑新名字。只有上榜的人补得到；要装钱包库插件、Chrome 要登录 FOMO。</small>
+              <small>按一下，插件会用你 Chrome 登录的 FOMO 读 24 小时／7 天／30 天／全部四个榜，把每个人 FOMO 自己算的盈利存进钱包库（导出到 DeBot／GMGN 的总盈利门槛会用到），顺便绑新名字。只有上榜的人补得到；要装钱包库插件、Chrome 要登录 FOMO。FOMO 没办法自动更新（要用你的 FOMO 登录，FOMO 也挡程序自动读），超过一天没读，上面那行会变黄提醒你按。</small>
             </div>
           </div>
         </div>
@@ -209,6 +210,6 @@
   <script src="./shell.js?v=20261111-card"></script>
   <script src="./wallet-investigator.js?v=20261220-sort"></script>
   <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./library-page.js?v=20261220-sort"></script>
+  <script src="./library-page.js?v=20261220-auto"></script>
 </body>
 </html>

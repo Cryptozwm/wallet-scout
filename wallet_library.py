@@ -2938,6 +2938,13 @@ def pump_board_import(payload: dict[str, Any]) -> dict[str, Any]:
 
 def pump_sync_list(payload: dict[str, Any]) -> dict[str, Any]:
     everyone = bool(payload.get("all"))
+    try:
+        hours = float(payload.get("hours") or 0)
+    except (TypeError, ValueError):
+        hours = 0.0
+    hours = int(hours) if hours.is_integer() else hours
+    stale_h = min(PUMP_SYNC_STALE_HOURS, hours) if hours > 0 else PUMP_SYNC_STALE_HOURS
+    retry_h = min(PUMP_SYNC_RETRY_HOURS, hours) if hours > 0 else PUMP_SYNC_RETRY_HOURS
     now = int(time.time())
     with LOCK:
         conn = connect()
@@ -2972,14 +2979,14 @@ def pump_sync_list(payload: dict[str, Any]) -> dict[str, Any]:
         elif last_failed and str(a.get("note") or "").startswith("帐号名称对不上"):
             rank, ok = (-1, tried), True
         elif last_failed:
-            rank, ok = (2, tried), now - tried >= PUMP_SYNC_RETRY_HOURS * 3600
+            rank, ok = (2, tried), now - tried >= retry_h * 3600
         else:
-            rank, ok = (1, at), now - at >= PUMP_SYNC_STALE_HOURS * 3600
+            rank, ok = (1, at), now - at >= stale_h * 3600
         if ok or everyone:
             due.append((rank, p | {"cas": p["cas"][:50]}))
     due.sort(key=lambda item: item[0])
     return {"ok": True, "items": [p for _, p in due], "total": len(people), "synced": synced, "failed": failed, "kept": kept, "oldest": oldest,
-            "staleHours": PUMP_SYNC_STALE_HOURS, "retryHours": PUMP_SYNC_RETRY_HOURS, "rule": PLAT_ACCT_RULE}
+            "staleHours": stale_h, "retryHours": retry_h, "rule": PLAT_ACCT_RULE}
 
 
 def pump_sync_import(payload: dict[str, Any]) -> dict[str, Any]:

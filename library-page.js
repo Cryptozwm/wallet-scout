@@ -348,10 +348,32 @@ function pumpRunText(j, now = Date.now()) {
   const when = `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
   const saved = Number(j.saved) || 0, coins = Number(j.coins) || 0, renamed = Number(j.renamed) || 0;
   const extra = total ? `存回钱包库 ${saved} 位、更新库内币的 pump.fun 盈亏 ${coins} 笔${renamed ? `、更正改过名的 ${renamed} 位` : ""}。` : "";
-  return `上次更新（${when}）：${j.message || ""}${extra}`;
+  return `上次${j.auto ? "自动" : ""}更新（${when}）：${j.message || ""}${extra}`;
 }
 
-function fomoBoardStoredText(s) {
+function pumpAutoText(a, now = Date.now()) {
+  if (!a || !Number.isFinite(Number(a.hour))) return "";
+  const two = (n) => String(n).padStart(2, "0");
+  const hour = Number(a.hour), hh = `${two(hour)}:00`;
+  const tp = new Date(now - new Date(now).getTimezoneOffset() * 60000);
+  const today = tp.toISOString().slice(0, 10);
+  const last = a.last || {};
+  const head = `每天 ${hh} 后自动更新一次（只算超过 ${Number(a.hours) || 12} 小时没算的人）`;
+  if (last.date === today && Number(last.at)) {
+    const t = new Date(Number(last.at) * 1000 - new Date(Number(last.at) * 1000).getTimezoneOffset() * 60000);
+    const total = Number(last.total) || 0;
+    return `${head}：今天 ${two(t.getUTCHours())}:${two(t.getUTCMinutes())} 跑了，${total ? `要算 ${total} 位` : "没有要算的人"}。`;
+  }
+  return `${head}：今天还没跑，${tp.getUTCHours() < hour ? `${hh} 后开始` : "本机服务半小时内会开始"}。`;
+}
+
+const FOMO_STALE_HOURS = 24;
+function fomoBoardStale(s, now = Date.now()) {
+  const at = Number(s && s.lastAt) || 0;
+  return !at || now / 1000 - at > FOMO_STALE_HOURS * 3600;
+}
+
+function fomoBoardStoredText(s, now = Date.now()) {
   const total = Number(s && s.total) || 0, withPnl = Number(s && s.withPnl) || 0, withAll = Number(s && s.withAll) || 0;
   const handles = Number(s && s.handles) || 0, at = Number(s && s.lastAt) || 0;
   const head = total ? `钱包库里的 FOMO 用户 ${total} 位` : "钱包库里还没有 FOMO 用户";
@@ -359,7 +381,9 @@ function fomoBoardStoredText(s) {
   const d = new Date(at * 1000);
   const two = (n) => String(n).padStart(2, "0");
   const when = `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
-  return `${head}，${withPnl} 位有 FOMO 排行榜盈利（${withAll} 位有「全部」榜）；排行榜上存了 ${handles} 人，上次读是 ${when}。`;
+  const days = Math.floor((now / 1000 - at) / 86400);
+  const stale = fomoBoardStale(s, now) ? `，已经${days >= 2 ? ` ${days} 天` : "超过一天"}没更新，按「补盈利」更新` : "";
+  return `${head}，${withPnl} 位有 FOMO 排行榜盈利（${withAll} 位有「全部」榜）；排行榜上存了 ${handles} 人，上次读是 ${when}${stale}。`;
 }
 
 
@@ -469,7 +493,8 @@ if (typeof document !== "undefined") {
     }
     const runBtn = document.getElementById("lib-pump-run"), runMsg = document.getElementById("lib-pump-msg");
     const runBar = document.getElementById("lib-pump-bar"), runFill = document.getElementById("lib-pump-bar-fill");
-    let job = null, timer = null, due = null;
+    const autoOut = document.getElementById("lib-pump-auto");
+    let job = null, timer = null, due = null, auto = null;
     const post = (path, body = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body), cache: "no-store" }).then((res) => res.json());
     function show() {
@@ -481,6 +506,11 @@ if (typeof document !== "undefined") {
       const text = pumpRunText(job);
       runMsg.textContent = text;
       runMsg.hidden = !text;
+      if (autoOut) {
+        const autoText = pumpAutoText(auto);
+        autoOut.textContent = autoText;
+        autoOut.hidden = !autoText;
+      }
       if (runBar && runFill) {
         const pct = running && Number(job.total) ? Math.min(100, Math.round((Number(job.done) || 0) / Number(job.total) * 1000) / 10) : 0;
         runBar.hidden = !running;
@@ -503,6 +533,7 @@ if (typeof document !== "undefined") {
         if (r && r.ok) {
           finished = !!(job && job.running && !r.job.running);
           job = r.job;
+          auto = r.auto || null;
         }
       } catch (err) {  }
       show();
@@ -537,7 +568,7 @@ if (typeof document !== "undefined") {
     dueCount();
     poll();
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refresh(); dueCount(); poll(); } });
-    setInterval(() => { if (document.visibilityState === "visible") { refresh(); dueCount(); } }, 60000);
+    setInterval(() => { if (document.visibilityState === "visible") { refresh(); dueCount(); poll(); } }, 60000);
   })();
   (() => {
     const dialog = document.getElementById("labels-dialog");
@@ -616,6 +647,7 @@ if (typeof document !== "undefined") {
       try {
         const r = await libraryPost("/api/fomo/board-status", {});
         out.textContent = r.stored ? fomoBoardStoredText(r.stored) : "读不到 FOMO 排行榜盈利的数字（服务器是旧版，重新启动就有）。";
+        out.classList.toggle("lib-bm-stale", Boolean(r.stored && fomoBoardStale(r.stored)));
       } catch (err) {
         out.textContent = `读不到 FOMO 排行榜盈利（${err && err.message ? err.message : err}），刷新这页再试。`;
       } finally {

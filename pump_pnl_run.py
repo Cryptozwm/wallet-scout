@@ -22,6 +22,9 @@ GAP = 0.6
 RETRY_EMPTY = (2, 5, 12)
 BACKOFF_TRIES = 4
 FLUSH_EVERY = 5
+AUTO_HOUR = 5
+AUTO_HOURS = 12
+AUTO_KEY = "pump_auto:last"
 
 
 class Blocked(RuntimeError):
@@ -290,23 +293,70 @@ def _run(items: list[dict[str, Any]]) -> None:
 
 def start(payload: dict[str, Any]) -> dict[str, Any]:
     everyone = bool(payload.get("all"))
+    auto = bool(payload.get("auto"))
     with _lock:
         if _job.get("running"):
             return {"ok": True, "already": True, "job": dict(_job)}
-    lst = wl.pump_sync_list({"all": everyone})
+    lst = wl.pump_sync_list({"all": everyone, "hours": AUTO_HOURS if auto else 0})
     items = lst.get("items") or []
     with _lock:
         if _job.get("running"):
             return {"ok": True, "already": True, "job": dict(_job)}
         _stop.clear()
         _job.clear()
-        _job.update(running=bool(items), all=everyone, total=len(items), done=0, ok=0, failed=0, saved=0, coins=0, renamed=0,
+        _job.update(running=bool(items), all=everyone, auto=auto, total=len(items), done=0, ok=0, failed=0, saved=0, coins=0, renamed=0,
                     started=int(time.time()), finished=0 if items else int(time.time()), current="", note="",
                     message="" if items else f"没有要算的（{lst.get('staleHours')} 小时内都算过了）。")
         job = dict(_job)
     if items:
         threading.Thread(target=_run, args=(items,), name="pump-pnl-run", daemon=True).start()
     return {"ok": True, "job": job}
+
+
+def _auto_last() -> dict[str, Any]:
+    with wl.LOCK:
+        conn = wl.connect()
+        try:
+            value = wl._state_get(conn, AUTO_KEY)
+        finally:
+            conn.close()
+    return value if isinstance(value, dict) else {}
+
+
+def _auto_put(value: dict[str, Any]) -> None:
+    with wl.LOCK:
+        conn = wl.connect()
+        try:
+            wl._state_put(conn, AUTO_KEY, value)
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def auto_info() -> dict[str, Any]:
+    try:
+        last = _auto_last()
+    except Exception:
+        last = {}
+    return {"hour": AUTO_HOUR, "hours": AUTO_HOURS, "last": last}
+
+
+def auto_if_due(now: float | None = None) -> dict[str, Any] | None:
+    now = time.time() if now is None else now
+    if int(wl._local_time(now, "%H")) < AUTO_HOUR:
+        return None
+    today = wl._local_time(now, "%Y-%m-%d")
+    if _auto_last().get("date") == today:
+        return None
+    with _lock:
+        if _job.get("running"):
+            return None
+    res = start({"auto": True})
+    job = res.get("job") or {}
+    if res.get("already"):
+        return None
+    _auto_put({"date": today, "at": int(now), "total": int(job.get("total") or 0)})
+    return res
 
 
 def handle(path: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -316,5 +366,5 @@ def handle(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         _stop.set()
         return {"ok": True, "job": snapshot()}
     if path == "/api/pump/run-status":
-        return {"ok": True, "job": snapshot()}
+        return {"ok": True, "job": snapshot(), "auto": auto_info()}
     raise ValueError("找不到此 API")
