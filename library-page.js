@@ -333,6 +333,23 @@ function pumpSyncProgressText(r) {
   return `${head}，还有 ${due} 位要算。`;
 }
 
+function pumpRunText(j, now = Date.now()) {
+  if (!j || !j.started) return "";
+  const done = Number(j.done) || 0, total = Number(j.total) || 0, ok = Number(j.ok) || 0, failed = Number(j.failed) || 0;
+  if (j.running) {
+    const per = done ? (now / 1000 - Number(j.started)) / done : 0;
+    const left = total - done;
+    const eta = per && left ? `，预估还要约 ${Math.max(1, Math.round((per * left) / 60))} 分钟` : "";
+    return `更新中：${j.current || `第 ${done + 1}／${total} 位`}${j.note ? `（${j.note}）` : ""}。已算 ${done}／${total} 位：成功 ${ok}、失败 ${failed}${eta}。`;
+  }
+  const d = new Date((Number(j.finished) || Number(j.started)) * 1000);
+  const two = (n) => String(n).padStart(2, "0");
+  const when = `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+  const saved = Number(j.saved) || 0, coins = Number(j.coins) || 0, renamed = Number(j.renamed) || 0;
+  const extra = total ? `存回钱包库 ${saved} 位、更新库内币的 pump.fun 盈亏 ${coins} 笔${renamed ? `、更正改过名的 ${renamed} 位` : ""}。` : "";
+  return `上次更新（${when}）：${j.message || ""}${extra}`;
+}
+
 function fomoBoardStoredText(s) {
   const total = Number(s && s.total) || 0, withPnl = Number(s && s.withPnl) || 0, withAll = Number(s && s.withAll) || 0;
   const handles = Number(s && s.handles) || 0, at = Number(s && s.lastAt) || 0;
@@ -418,7 +435,7 @@ if (typeof module === "object" && module.exports) {
     exportSelection, exportDefaultSelection, exportPickHit, exportDropHit, EXPORT_PLAT_TIERS, platformProfit, platformProfitStats, acctTotal,
     fomoBoardPnl, FOMO_PERIOD_NAME, fomoBoardStoredText,
     EXPORT_PLATFORMS, EXPORT_SINCE_DAYS, exportPlatMin, exportExpandPicks, exportExpandDrops, exportDropRows, exportPnlTier, exportWinrate, exportUsd, exportTierText, libraryExportPick,
-    pumpSyncProgressText, bulkDuration, gmRefreshEstimate, gmRefreshText, cleanupSummary, cleanupChains, cleanupDetail, cleanupAppliedText, BULK_SRC };
+    pumpSyncProgressText, pumpRunText, bulkDuration, gmRefreshEstimate, gmRefreshText, cleanupSummary, cleanupChains, cleanupDetail, cleanupAppliedText, BULK_SRC };
 }
 
 if (typeof document !== "undefined") {
@@ -449,9 +466,77 @@ if (typeof document !== "undefined") {
         busy = false;
       }
     }
+    const runBtn = document.getElementById("lib-pump-run"), runMsg = document.getElementById("lib-pump-msg");
+    const runBar = document.getElementById("lib-pump-bar"), runFill = document.getElementById("lib-pump-bar-fill");
+    let job = null, timer = null, due = null;
+    const post = (path, body = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body), cache: "no-store" }).then((res) => res.json());
+    function show() {
+      if (!runBtn || !runMsg) return;
+      const running = !!(job && job.running);
+      runBtn.disabled = false;
+      runBtn.textContent = running ? "停止" : due === 0 ? "全部重算" : "更新盈利";
+      runBtn.title = running ? "这一位算完就停，算好的都会存" : due === 0 ? "每一位都在不重算期限内算过了，按这颗全部重算" : "算还没算、或最久没算的";
+      const text = pumpRunText(job);
+      runMsg.textContent = text;
+      runMsg.hidden = !text;
+      if (runBar && runFill) {
+        const pct = running && Number(job.total) ? Math.min(100, Math.round((Number(job.done) || 0) / Number(job.total) * 1000) / 10) : 0;
+        runBar.hidden = !running;
+        runFill.style.width = `${pct}%`;
+        runBar.setAttribute("aria-valuenow", String(pct));
+        runBar.title = running ? `${Number(job.done) || 0}／${Number(job.total) || 0} 位（${pct}%）` : "";
+      }
+    }
+    async function dueCount() {
+      try {
+        const r = await fetch("/api/pump/sync-list", { headers: { Accept: "application/json" }, cache: "no-store" }).then((res) => res.json());
+        if (r && r.ok) { due = (r.items || []).length; show(); }
+      } catch (err) {  }
+    }
+    async function poll() {
+      clearTimeout(timer);
+      let finished = false;
+      try {
+        const r = await post("/api/pump/run-status");
+        if (r && r.ok) {
+          finished = !!(job && job.running && !r.job.running);
+          job = r.job;
+        }
+      } catch (err) {  }
+      show();
+      if (finished) { refresh(); dueCount(); }
+      if (job && job.running) {
+        timer = setTimeout(poll, 3000);
+        if (job.done && job.done % 5 === 0) refresh();
+      }
+    }
+    runBtn?.addEventListener("click", async () => {
+      runBtn.disabled = true;
+      try {
+        if (job && job.running) {
+          job = (await post("/api/pump/run-stop")).job || job;
+          runMsg.textContent = "停止中（这一位算完就停）…";
+          runMsg.hidden = false;
+          timer = setTimeout(poll, 1500);
+          return;
+        }
+        const r = await post("/api/pump/run", { all: due === 0 });
+        if (!r || !r.ok) throw new Error((r && r.error) || "开始不了");
+        job = r.job;
+      } catch (err) {
+        runMsg.textContent = /找不到此 API|Unexpected token|JSON/.test(String(err && err.message)) ? "「更新盈利」要等本机服务重启成新版才能用。" : `开始不了：${err && err.message ? err.message : err}`;
+        runMsg.hidden = false;
+        runBtn.disabled = false;
+        return;
+      }
+      poll();
+    });
     refresh();
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
-    setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 60000);
+    dueCount();
+    poll();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refresh(); dueCount(); poll(); } });
+    setInterval(() => { if (document.visibilityState === "visible") { refresh(); dueCount(); } }, 60000);
   })();
   (() => {
     const dialog = document.getElementById("labels-dialog");

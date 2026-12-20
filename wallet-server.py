@@ -26,6 +26,7 @@ import smart_money
 import ext_api
 import fomo_board
 import library_bulk
+import pump_pnl_run
 import upstream
 from oss_config import DATA_DIR
 
@@ -1518,7 +1519,7 @@ class WalletHandler(SimpleHTTPRequestHandler):
         if blocked:
             self.send_json({"ok": False, "error": blocked}, HTTPStatus.FORBIDDEN)
             return
-        if self.path not in {"/api/gmgn/token", "/api/gmgn/wallet", "/api/gmgn/identity", "/api/explorer", "/api/relay/requests", "/api/solana-rpc", "/api/evm-rpc", "/api/dexscreener/pairs", "/api/binance/positions", "/api/binance/prices", "/api/defillama/block", "/api/credentials", "/api/library/ingest", "/api/library/trace-ingest", "/api/nodereal/transfers", "/api/library/search", "/api/library/wallet", "/api/library/token-summary", "/api/library/update", "/api/library/link-review", "/api/library/link-reviews", "/api/library/export", "/api/analyze/quick", "/api/library/user-labels/import", "/api/library/user-labels/export", "/api/library/user-labels/lookup", "/api/library/funder-kinds", "/api/match/platform-users", "/api/pump/sync-import", "/api/pump/board-import"} and self.path not in smart_money.PATHS and self.path not in ext_api.PATHS and self.path not in fomo_board.PATHS and self.path not in library_bulk.PATHS and self.path not in upstream.PATHS:
+        if self.path not in {"/api/gmgn/token", "/api/gmgn/wallet", "/api/gmgn/identity", "/api/explorer", "/api/relay/requests", "/api/solana-rpc", "/api/evm-rpc", "/api/dexscreener/pairs", "/api/binance/positions", "/api/binance/prices", "/api/defillama/block", "/api/credentials", "/api/library/ingest", "/api/library/trace-ingest", "/api/nodereal/transfers", "/api/library/search", "/api/library/wallet", "/api/library/token-summary", "/api/library/update", "/api/library/link-review", "/api/library/link-reviews", "/api/library/export", "/api/analyze/quick", "/api/library/user-labels/import", "/api/library/user-labels/export", "/api/library/user-labels/lookup", "/api/library/funder-kinds", "/api/match/platform-users", "/api/pump/sync-import", "/api/pump/board-import"} and self.path not in smart_money.PATHS and self.path not in ext_api.PATHS and self.path not in fomo_board.PATHS and self.path not in library_bulk.PATHS and self.path not in upstream.PATHS and self.path not in pump_pnl_run.PATHS:
             self.send_json({"ok": False, "error": "找不到此 API"}, HTTPStatus.NOT_FOUND)
             return
         try:
@@ -1546,6 +1547,12 @@ class WalletHandler(SimpleHTTPRequestHandler):
                     self.send_json({"ok": False, "error": "只收这台本机服务自己页面送来的数据"}, HTTPStatus.FORBIDDEN)
                     return
                 self.send_json(library_bulk.handle(self.path, payload if isinstance(payload, dict) else {}))
+                return
+            if self.path in pump_pnl_run.PATHS:
+                if not self.same_origin():
+                    self.send_json({"ok": False, "error": "只收这台本机服务自己页面送来的数据"}, HTTPStatus.FORBIDDEN)
+                    return
+                self.send_json(pump_pnl_run.handle(self.path, payload if isinstance(payload, dict) else {}))
                 return
             if self.path in upstream.PATHS:
                 if not self.same_origin():
