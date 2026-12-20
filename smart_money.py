@@ -66,7 +66,8 @@ MINE_TOKENS = cfg('MINE_TOKENS', 20)
 MINE_SKIP_SECONDS = 86400
 MINE_MANUAL_MAX = cfg('MINE_MANUAL_MAX', 30)
 MINE_MIN_ATH = cfg('MINE_MIN_ATH', 500000)
-PUMP_HOT_URL = "https://pump.fun/api/indexer/boards/trending"
+PUMP_HOT_URL = "https://frontend-api-v3.pump.fun/coins/boards/trending"
+PUMP_HOT_CAIP = {"bsc": "eip155:56", "sol": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "robinhood": "eip155:4663"}
 PUMP_HOT_CHAIN = {"bsc": "bsc", "sol": "solana", "robinhood": "robinhood"}
 MINE_SOURCES = ("auto", "pump", "fomo")
 MINE_RULE = 2
@@ -1809,8 +1810,30 @@ def pump_feed_status() -> dict[str, Any]:
                 "poll": int(_pump_feed["poll"]), "want": int(_pump_feed["want"]), "error": _pump_feed["error"]}
 
 
+def _pump_board_entries(data: dict[str, Any]) -> dict[str, Any]:
+    now_ms = int(num(data.get("as_of_ms"))) or int(time.time() * 1000)
+    entries = []
+    for c in data.get("coins") or []:
+        if not isinstance(c, dict) or not c.get("mint"):
+            continue
+        created = int(num(c.get("created_timestamp")))
+        if 1e9 < created < 1e12:
+            created *= 1000
+        ath = c.get("ath_market_cap") if c.get("ath_market_cap") is not None else c.get("usd_market_cap")
+        entries.append({"m": str(c["mint"]), "t": None if c.get("symbol") is None else str(c["symbol"])[:300],
+                        "i": None if c.get("image_uri") is None else str(c["image_uri"])[:300],
+                        "age": max(0, round((now_ms - created) / 1000)) if created > 1e12 else None,
+                        "ath": num(ath) if ath is not None else None,
+                        "pl": str(c.get("platform") or c.get("launchpad") or c.get("protocol") or "")[:300] or None,
+                        "lp": str(c.get("launchpad") or "")[:300] or None})
+        if len(entries) >= 200:
+            break
+    return {"serverTs": now_ms, "entries": entries}
+
+
 def _pump_hot_direct(chain: str) -> dict[str, Any]:
-    query = urllib.parse.urlencode({**PUMP_HOT_QUERY, "chains": PUMP_HOT_CHAIN[chain]})
+    query = urllib.parse.urlencode({"window": PUMP_HOT_QUERY["window"], "hot": PUMP_HOT_QUERY["hot"], "limit": PUMP_HOT_QUERY["limit"],
+                                    "chains": PUMP_HOT_CAIP[chain]})
     request = urllib.request.Request(f"{PUMP_HOT_URL}?{query}", headers={"User-Agent": UA, "Accept": "application/json",
                                                                           "Origin": "https://pump.fun", "Referer": "https://pump.fun/"})
     try:
@@ -1820,9 +1843,9 @@ def _pump_hot_direct(chain: str) -> dict[str, Any]:
         raise RuntimeError(f"pump.fun 热门读不到（HTTP {exc.code}）") from exc
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"pump.fun 热门读不到（{str(exc)[:80]}）") from exc
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not isinstance(data.get("coins"), list):
         raise RuntimeError("pump.fun 热门回传格式不对")
-    return data
+    return _pump_board_entries(data)
 
 
 def pump_hot(chain: str, on_wait: Callable[[], None] | None = None) -> list[dict[str, Any]]:
@@ -1845,7 +1868,7 @@ def pump_hot(chain: str, on_wait: Callable[[], None] | None = None) -> list[dict
                 if not idle:
                     _pump_feed["want"], _pump_feed["error"] = start, ""
             if idle:
-                raise RuntimeError(f"{direct}：服务器直接读会被 Cloudflare 挡，要开着 Chrome（装好最新版 Wallet Scout 扩展）代读") from exc
+                raise RuntimeError(f"{direct}：服务器直接读不到时要开着 Chrome（装好最新版 Wallet Scout 扩展）代读") from exc
             if on_wait:
                 on_wait()
             while data is None and time.time() - start < PUMP_FEED_WAIT:

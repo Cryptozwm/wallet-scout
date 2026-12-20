@@ -2,11 +2,10 @@
 
 const pumpCalc = (() => {
   const API = "https://frontend-api-v3.pump.fun";
-  const PROFILE = "https://profile-api.pump.fun";
   const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-  const MAX_PAGES = 30, CHUNK = 100, BAL_PAGES = 5;
+  const PAGE_SIZE = 200, MAX_PAGES = 100;
   const BAD_LOSS = 1.02, BAD_SLACK = 5;
-  const LIMIT = 200, RETRY_MS = [2000, 5000, 12000];
+  const RETRY_MS = [2000, 5000, 12000];
   const cfg = { wait: (ms) => new Promise((res) => setTimeout(res, ms)) };
   const num = (v) => { const x = v == null || v === "" ? NaN : Number(v); return Number.isFinite(x) ? x : null; };
   const secs = (v) => {
@@ -24,103 +23,79 @@ const pumpCalc = (() => {
   };
   const mintOf = (p) => (p && (p.coinMint || p.mint || p.token_mint || p.tokenMint || p.tokenAddress || p.address)) || "";
   const key = (m) => (String(m).startsWith("0x") ? String(m).toLowerCase() : String(m));
+  const isCoin = (p) => !!p && !p.perp && !p.prediction && !p.isNative
+    && (!p.assetClass || p.assetClass === "ASSET_CLASS_TOKEN");
 
-  async function positions(get, owner, mints) {
-    const out = [];
-    for (let i = 0; i < mints.length; i += CHUNK) {
-      const q = new URLSearchParams({ mints: mints.slice(i, i + CHUNK).join(","), updatesLimit: "0" });
-      const r = await get(API + "/user-positions/" + owner + "?" + q);
-      out.push(...listOf(r && r.positions, ["items", "data"]));
-    }
-    if (out.length && !out.some((p) => mintOf(p))) throw new Error("pump.fun 回的持仓数据格式变了（找不到币的地址），这次不存");
-    return out;
-  }
-
-  async function holdings(get, owner) {
-    const out = [];
-    for (let page = 1; page <= BAL_PAGES; page += 1) {
-      let r;
-      try { r = await get(PROFILE + "/balance/tokens/" + owner + "?page=" + page + "&size=200&chain=all"); } catch (err) {
-        if (err && err.fatal) throw err;
-        break;
+  async function portfolio(get, who, report) {
+    const rows = [];
+    let partial = false;
+    for (let page = 0; ; page += 1) {
+      if (page >= MAX_PAGES) { partial = true; break; }
+      const q = new URLSearchParams({ filter: "ALL", sortBy: "RECENCY", pageSize: String(PAGE_SIZE), page: String(page) });
+      let r, list, ok;
+      for (let i = 0; ; i += 1) {
+        try { r = await get(API + "/user-portfolio/" + who + "/public?" + q); } catch (e) {
+          if (page === 0 && (e.status === 400 || e.status === 404)) throw new Error("pump.fun 找不到这个地址的帐号");
+          throw e;
+        }
+        ok = !!(r && Array.isArray(r.positions));
+        list = ok ? r.positions : [];
+        if ((ok && list.length) || i >= RETRY_MS.length) break;
+        report("pump.fun 持仓第 " + (page + 1) + " 页是空的，" + RETRY_MS[i] / 1000 + " 秒后再问");
+        await cfg.wait(RETRY_MS[i]);
       }
-      const data = r && r.data;
-      for (const t of listOf(data, ["tokens", "items"])) { const m = mintOf(t); if (m) out.push(m); }
-      const pages = num(r && r.pagination && r.pagination.totalPages) || 1;
-      if (page >= pages) break;
+      if (!ok) throw new Error("pump.fun 回的持仓清单格式不对（没有 positions），这次不存");
+      if (!list.length) {
+        throw new Error(page === 0 ? "pump.fun 这次没回他的持仓（连问 4 次都是空的），这次不存，下次再算"
+          : "pump.fun 持仓读到第 " + (page + 1) + " 页断了（连问 4 次都是空的），这次不存，下次再算");
+      }
+      if (!list.some((p) => mintOf(p))) throw new Error("pump.fun 回的持仓数据格式变了（找不到币的地址），这次不存");
+      rows.push(...list);
+      report("读持仓第 " + (page + 1) + " 页（" + rows.length + " 颗）");
+      if (!(r.summary && r.summary.hasMore)) break;
     }
-    return out;
+    return { rows, partial };
   }
 
   async function one(get, it, report) {
     const cas = Array.isArray(it.cas) ? it.cas.map(String) : [];
-    let owner = B58.test(it.address || "") ? it.address : "";
-    let libPos = [];
-    if (!owner) {
-      if (!cas.length) throw new Error("钱包库没有他的币，找不到 pump.fun 帐号");
-      libPos = await positions(get, it.address, cas);
-      owner = libPos.map((p) => p.walletAddress).find((a) => B58.test(a || "")) || "";
-      if (!owner) throw new Error("pump.fun 找不到这个地址的帐号");
+    const sol = B58.test(it.address || "");
+    let owner = sol ? it.address : "";
+    let name = "", ov = null;
+    const overview = async (addr) => {
+      try { return await get(API + "/users/" + addr + "/overview"); } catch (e) {
+        if (e.status === 400 || e.status === 404) throw new Error("pump.fun 找不到这个地址的帐号");
+        throw e;
+      }
+    };
+    if (owner) {
+      ov = await overview(owner);
+      if (!((ov && ov.profile) || {}).userId && !(ov && ov.userId)) throw new Error("pump.fun 找不到这个地址的帐号");
     }
-    let ov;
-    try { ov = await get(API + "/users/" + owner + "/overview"); } catch (e) {
-      if (e.status === 400 || e.status === 404) throw new Error("pump.fun 找不到这个地址的帐号");
-      throw e;
+    const { rows, partial } = await portfolio(get, it.address, report);
+    if (!owner) {
+      owner = rows.map((p) => p.walletAddress).find((a) => B58.test(a || "")) || "";
+      if (!owner) throw new Error("pump.fun 找不到这个地址的帐号");
+      ov = await overview(owner);
     }
     const prof = (ov && ov.profile) || {};
-    const uid = prof.userId || (ov && ov.userId) || "";
-    const name = String(prof.username || prof.userName || "");
-    if (!uid) throw new Error("pump.fun 找不到这个地址的帐号");
+    name = String(prof.username || prof.userName || "");
+    if (!prof.userId && !(ov && ov.userId)) throw new Error("pump.fun 找不到这个地址的帐号");
     const handles = (it.handles || []).map((h) => String(h).toLowerCase());
     const renamed = handles.length && !handles.includes(name.toLowerCase()) ? (it.handles || []).join("／") : "";
-    const mints = new Set();
-    let cursor = "", pages = 0, trades = 0, oldest = null, partial = false;
-    for (;;) {
-      const q = new URLSearchParams({ limit: String(LIMIT) });
-      if (cursor) q.set("cursor", cursor);
-      const expectMore = pages === 0 || !!cursor;
-      let r, rows, ok;
-      for (let i = 0; ; i += 1) {
-        r = await get(API + "/user-trades/" + uid + "?" + q);
-        ok = !!(r && r.trades && typeof r.trades === "object");
-        rows = ok ? listOf(r.trades, ["items", "data"]) : [];
-        const suspicious = !ok || (expectMore && !rows.length) || (rows.length >= LIMIT && !r.nextCursor);
-        if (!suspicious || i >= RETRY_MS.length) break;
-        report("pump.fun 交易纪录第 " + (pages + 1) + " 页看起来没读完，" + RETRY_MS[i] / 1000 + " 秒后再问");
-        await cfg.wait(RETRY_MS[i]);
-      }
-      if (!ok) throw new Error("pump.fun 回的交易纪录格式不对（没有 trades），这次不存");
-      if (expectMore && !rows.length) {
-        throw new Error(pages === 0 ? "pump.fun 这次没回他的交易纪录（连问 4 次都是空的），这次不存，下次再算"
-          : "pump.fun 交易纪录读到第 " + (pages + 1) + " 页断了（连问 4 次都是空的），这次不存，下次再算");
-      }
-      pages += 1;
-      trades += rows.length;
-      let seen = 0;
-      for (const t of rows) {
-        const m = t && (t.mint || t.coinMint);
-        if (m) { mints.add(m); seen += 1; }
-        const ts = secs(t && t.timestamp);
-        if (ts && (!oldest || ts < oldest)) oldest = ts;
-      }
-      if (rows.length && !seen) throw new Error("pump.fun 回的交易纪录格式变了（找不到币的地址），这次不存");
-      report("读交易纪录第 " + pages + " 页（" + trades + " 笔）");
-      cursor = (r && r.nextCursor) || "";
-      if (!cursor || !rows.length) break;
-      if (pages >= MAX_PAGES) { partial = true; break; }
-    }
-    report("读目前持仓");
-    for (const m of await holdings(get, owner)) mints.add(m);
-    cas.forEach((c) => mints.add(c));
-    const all = [...mints];
-    report("算 " + all.length + " 颗币的盈亏");
-    const pos = await positions(get, owner, all);
-    if (trades && !pos.length && !libPos.length) throw new Error("pump.fun 没给他交易过的币的盈亏，这次不存");
+    report("算 " + rows.length + " 颗币的盈亏");
     const byMint = new Map();
-    for (const p of pos.concat(libPos)) { const m = mintOf(p); if (m && !byMint.has(key(m))) byMint.set(key(m), p); }
-    let total = 0, realized = 0, cost = 0, coins = 0, wins = 0, untrusted = 0, droppedUsd = 0;
+    for (const p of rows) {
+      if (!isCoin(p)) continue;
+      const m = mintOf(p);
+      if (m && !byMint.has(key(m))) byMint.set(key(m), p);
+    }
+    let total = 0, realized = 0, cost = 0, coins = 0, wins = 0, untrusted = 0, droppedUsd = 0, trades = 0, oldest = null;
     const bad = new Set();
     for (const [k, p] of byMint) {
+      trades += Math.max(0, num(p.tradeCount) || 0);
+      const ts = secs(p.openedAt);
+      if (ts && (!oldest || ts < oldest)) oldest = ts;
       const v = num(p.pnlUsd);
       const c = num(p.amountBoughtUsd) ?? num(p.costBasisUsd) ?? 0;
       if (v == null || (!v && !(c > 0))) continue;
@@ -136,6 +111,7 @@ const pumpCalc = (() => {
       cost += c;
       if (v > 0) wins += 1;
     }
+    if (rows.length && !byMint.size) throw new Error("pump.fun 回的持仓里没有一般的币（只有合约或预测），这次不存");
     const lib = cas.map((ca) => {
       const p = bad.has(key(ca)) ? null : byMint.get(key(ca));
       return p && num(p.pnlUsd) != null ? { ca, pnl: num(p.pnlUsd), realized: num(p.realizedPnlUsd), cost: num(p.costBasisUsd) } : null;
@@ -144,7 +120,7 @@ const pumpCalc = (() => {
       trades, since: oldest, partial, lib, renamed };
   }
 
-  return { one, listOf, mintOf, cfg };
+  return { one, listOf, mintOf, isCoin, cfg };
 })();
 
 (function pumpSyncPage() {
@@ -236,7 +212,7 @@ const pumpCalc = (() => {
     const detail = document.createElement("small");
     detail.className = "ps-detail";
     detail.textContent = res.error ? res.error
-      : `${res.coins} 颗币、赚钱 ${res.wins} 颗，已实现 ${money(res.realized)}${res.partial ? `，交易太多只算最近 ${res.trades} 笔` : ""}`
+      : `${res.coins} 颗币、赚钱 ${res.wins} 颗，已实现 ${money(res.realized)}${res.partial ? "，币太多只算最近交易的 20,000 颗" : ""}`
         + (res.untrusted ? `。${res.untrusted} 颗 pump.fun 数字不合理没算进去（亏损比买入还多或标成本不可信，加起来 ${money(res.droppedUsd)}）` : "")
         + (res.renamed ? `。改过名：钱包库原本记 ${res.renamed}，存回时更正成 ${res.handle || "（没有名称）"}` : "");
     const addr = document.createElement("span");

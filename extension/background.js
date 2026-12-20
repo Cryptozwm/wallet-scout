@@ -735,20 +735,32 @@ ensurePumpAlarm();
 chrome.runtime.onInstalled.addListener(ensurePumpAlarm);
 chrome.runtime.onStartup.addListener(ensurePumpAlarm);
 async function pumpHotInPage(chains, query) {
-  const keys = ["m", "t", "i", "age", "ath", "pl", "lp"];
+  const CAIP = { solana: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", bsc: "eip155:56", robinhood: "eip155:4663" };
+  const q = query || {};
   const boards = {};
   for (const chain of chains) {
+    if (!CAIP[chain]) continue;
+    const params = new URLSearchParams({ window: q.window || "1h", hot: q.hot || "label", limit: String(q.limit || 150), chains: CAIP[chain] });
     let status = 0, text = "";
     try {
-      const r = await fetch(`/api/indexer/boards/trending?${new URLSearchParams({ ...query, chains: chain })}`, { headers: { Accept: "application/json" } });
+      const r = await fetch(`https://frontend-api-v3.pump.fun/coins/boards/trending?${params}`, { headers: { Accept: "application/json" } });
       status = r.status; text = await r.text();
     } catch (_) { status = 0; }
     if (status === 403) return { ok: false, challenge: true };
-    if (status < 200 || status >= 300) return { ok: false, error: status ? `pump.fun 回 HTTP ${status}` : "连不上 pump.fun" };
+    if (status < 200 || status >= 300) return { ok: false, error: status ? `pump.fun 热门回 HTTP ${status}` : "连不上 pump.fun" };
     let j = null;
     try { j = JSON.parse(text); } catch (_) { return { ok: false, challenge: true }; }
-    const entries = Array.isArray(j && j.entries) ? j.entries.filter((e) => e && typeof e === "object").slice(0, 200) : [];
-    boards[chain] = { serverTs: j && j.serverTs, entries: entries.map((e) => Object.fromEntries(keys.map((k) => [k, e[k] == null ? null : e[k]]))) };
+    const now = Number(j && j.as_of_ms) || Date.now();
+    const coins = Array.isArray(j && j.coins) ? j.coins.filter((c) => c && typeof c === "object" && c.mint).slice(0, 200) : [];
+    boards[chain] = { serverTs: now, entries: coins.map((c) => {
+      let created = Number(c.created_timestamp) || 0;
+      if (created > 1e9 && created < 1e12) created *= 1000;
+      const athRaw = c.ath_market_cap != null ? c.ath_market_cap : c.usd_market_cap;
+      const ath = athRaw == null ? NaN : Number(athRaw);
+      return { m: String(c.mint), t: c.symbol == null ? null : String(c.symbol), i: c.image_uri == null ? null : String(c.image_uri),
+               age: created > 1e12 ? Math.max(0, Math.round((now - created) / 1000)) : null, ath: Number.isFinite(ath) ? ath : null,
+               pl: c.platform || c.launchpad || c.protocol || null, lp: c.launchpad || null };
+    }) };
   }
   return { ok: true, boards };
 }
