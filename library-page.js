@@ -326,9 +326,10 @@ const platformExportCounts = (names) => libraryExportCounts([], names, ["platfor
 
 function pumpSyncProgressText(r) {
   const total = Number(r && r.total) || 0, synced = Number(r && r.synced) || 0, failed = Number(r && r.failed) || 0;
+  const kept = Math.min(Number(r && r.kept) || 0, synced, failed);
   const due = Array.isArray(r && r.items) ? r.items.length : 0;
   if (!total) return "钱包库里还没有 pump.fun 用户。";
-  const head = `钱包库里的 pump.fun 用户 ${total} 位，已算好 ${synced} 位${failed ? `、${failed} 位没算成功` : ""}`;
+  const head = `钱包库里的 pump.fun 用户 ${total} 位，已算好 ${synced - kept} 位${failed ? `、${failed} 位没算成功${kept ? `（其中 ${kept} 位保留上次的数字）` : ""}` : ""}`;
   if (!due) return `${head}，现在没有要算的（算过的 ${Number(r.staleHours) || 72} 小时后才会再算）。`;
   return `${head}，还有 ${due} 位要算。`;
 }

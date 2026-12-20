@@ -3553,14 +3553,27 @@ function libraryPnlCell(item) {
   return `${lib}<small>${a && a.tried ? "pump.fun 帐号没算成功" : "pump.fun 帐号还没算"}，这是库内几颗加总</small>${gm}`;
 }
 
+const LIBRARY_SORT_KEY = "wallet-investigator-library-sort";
+function syncLibrarySort(sort) {
+  const select = $("library-sort");
+  if (select && [...select.options].some((o) => o.value === sort)) select.value = sort;
+  document.querySelectorAll("#library-root th[data-sort-col]").forEach((th) => {
+    const col = th.dataset.sortCol;
+    const on = col === "pnl" ? sort === "pnl" || sort === "pnl-asc" : sort === col;
+    if (on) th.setAttribute("aria-sort", sort === "pnl-asc" ? "ascending" : "descending"); else th.removeAttribute("aria-sort");
+  });
+}
+
 async function loadLibrary() {
   setStatus("library-status", "读取钱包库...");
   try {
     const data = await libraryPost("/api/library/search", {
       q: $("library-q")?.value.trim() || "", chain: $("library-chain")?.value || "", label: $("library-label")?.value || "",
       limit: libraryState.limit, offset: libraryState.offset, showQuiet: Boolean($("library-show-quiet")?.checked),
+      sort: $("library-sort")?.value || "",
     });
     libraryState.total = data.total;
+    syncLibrarySort(data.sort || "");
     libraryUseCard(data);
     renderLibraryRules(data.rules, data.groups);
     renderLibraryQuiet(data.quiet, data.bots);
@@ -3887,6 +3900,26 @@ function wireLibrary() {
   $("library-show-quiet")?.addEventListener("change", () => { libraryState.offset = 0; loadLibrary(); });
   $("library-prev")?.addEventListener("click", () => { libraryState.offset = Math.max(0, libraryState.offset - libraryState.limit); loadLibrary(); });
   $("library-next")?.addEventListener("click", () => { libraryState.offset += libraryState.limit; loadLibrary(); });
+  const sortSelect = $("library-sort");
+  if (sortSelect) {
+    const saved = localStorage.getItem(LIBRARY_SORT_KEY) || "";
+    if ([...sortSelect.options].some((o) => o.value === saved)) sortSelect.value = saved;
+    syncLibrarySort(sortSelect.value);
+    const setSort = (sort) => {
+      sortSelect.value = sort;
+      localStorage.setItem(LIBRARY_SORT_KEY, sort);
+      syncLibrarySort(sort);
+      libraryState.offset = 0;
+      loadLibrary();
+    };
+    sortSelect.addEventListener("change", () => setSort(sortSelect.value));
+    document.querySelector("#library-root thead")?.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-sort]");
+      if (!button) return;
+      const want = button.dataset.sort;
+      setSort(want === "pnl" && sortSelect.value === "pnl" ? "pnl-asc" : want);
+    });
+  }
   $("library-export")?.addEventListener("click", exportLibrary);
   $("user-labels-import")?.addEventListener("click", importUserLabels);
   $("user-labels-export")?.addEventListener("click", exportUserLabels);

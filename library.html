@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   <title>钱包库｜MEME 钱包侦查</title>
   <script src="./theme-boot.js?v=20261025-ui"></script>
-  <link rel="stylesheet" href="./app.css?v=20261220-pumpbar">
+  <link rel="stylesheet" href="./app.css?v=20261220-sort">
 </head>
 <body data-page="library">
   <nav class="rail" aria-label="主要功能">
@@ -33,6 +33,7 @@
         <label class="field grow">搜索<input id="library-q" type="search" autocomplete="off" placeholder="地址、名称、X、CA、代币或备注"></label>
         <label class="field">链<select id="library-chain"><option value="">全部</option><option>Solana</option><option>BSC</option><option>ETH</option><option>Base</option><option>Arbitrum</option><option>Elysium</option><option>Robinhood</option></select></label>
         <label class="field">标签<select id="library-label"><option value="">全部</option></select></label>
+        <label class="field">排序<select id="library-sort"><option value="">出现 CA 数多→少</option><option value="pnl">累计盈利高→低</option><option value="pnl-asc">累计盈利低→高</option><option value="grade">实力高→低</option><option value="recent">最近加入</option></select></label>
         <button class="btn btn-primary" type="submit">搜索</button>
         <label class="select-wrap lib-quiet-toggle"><input type="checkbox" id="library-show-quiet"> 显示低盈利的钱包</label>
         <div class="end">
@@ -72,7 +73,7 @@
 
       <div class="table-wrap trace-section">
         <table>
-          <thead><tr><th>链</th><th>钱包</th><th>标签</th><th>实力</th><th>出现 CA 数</th><th>累计盈利</th><th>备注</th><th></th></tr></thead>
+          <thead><tr><th>链</th><th>钱包</th><th>标签</th><th data-sort-col="grade"><button class="th-sort" type="button" data-sort="grade" title="照实力等级排（S 最前）">实力</button></th><th data-sort-col=""><button class="th-sort" type="button" data-sort="" title="照出现 CA 数排（预设）">出现 CA 数</button></th><th data-sort-col="pnl"><button class="th-sort" type="button" data-sort="pnl" title="照累计盈利排；再按一次反过来">累计盈利</button></th><th>备注</th><th></th></tr></thead>
           <tbody id="library-body" data-own-click></tbody>
         </table>
       </div>
@@ -206,8 +207,8 @@
 
   <script src="./jszip.min.js?v=3.10.1"></script>
   <script src="./shell.js?v=20261111-card"></script>
-  <script src="./wallet-investigator.js?v=20261201-oldfix"></script>
+  <script src="./wallet-investigator.js?v=20261220-sort"></script>
   <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./library-page.js?v=20261220-pumpbar"></script>
+  <script src="./library-page.js?v=20261220-sort"></script>
 </body>
 </html>

@@ -1006,6 +1006,29 @@ def token_here(app: sqlite3.Row, token: sqlite3.Row | None, plats: list[dict[str
             "sold": sold, "holding": bool(app["still_holding"]), "source": source}
 
 
+LIBRARY_SORTS = {"": "出现 CA 数多→少", "pnl": "累计盈利高→低", "pnl-asc": "累计盈利低→高", "grade": "实力高→低", "recent": "最近加入"}
+GRADE_RANK = {"S": 0, "A": 1, "B": 2, "C": 3, "D": 4}
+
+
+def list_pnl(item: dict[str, Any]) -> float | None:
+    if any(p.get("platform") == "pump.fun" for p in item.get("platforms") or []):
+        a = (item.get("acct") or {}).get("pump.fun") or {}
+        if a.get("at") and num(a.get("total")) is not None:
+            return num(a.get("total"))
+    return num(item.get("totalPnl"))
+
+
+def sort_library_items(items: list[dict[str, Any]], sort: str) -> None:
+    if sort in ("pnl", "pnl-asc"):
+        sign = -1 if sort == "pnl" else 1
+        items.sort(key=lambda i: (list_pnl(i) is None, sign * (list_pnl(i) or 0)))
+    elif sort == "grade":
+        card = lambda i: i.get("card") or {}
+        items.sort(key=lambda i: (GRADE_RANK.get(card(i).get("grade") or "", 9), -(num(card(i).get("score")) or 0)))
+    elif sort == "recent":
+        items.sort(key=lambda i: (num(i.get("firstSeen")) is None, -(num(i.get("firstSeen")) or 0)))
+
+
 def search(payload: dict[str, Any]) -> dict[str, Any]:
     q = str(payload.get("q") or "").strip()
     chain = str(payload.get("chain") or "").strip()
@@ -1015,6 +1038,8 @@ def search(payload: dict[str, Any]) -> dict[str, Any]:
     limit = max(1, min(int(payload.get("limit") or 50), 500))
     offset = max(0, int(payload.get("offset") or 0))
     show_quiet = bool(payload.get("showQuiet"))
+    sort = str(payload.get("sort") or "")
+    sort = sort if sort in LIBRARY_SORTS else ""
     exact = norm(chain, q) if FULL_ADDRESS.fullmatch(q) else ""
     with LOCK:
         conn = connect()
@@ -1059,12 +1084,14 @@ def search(payload: dict[str, Any]) -> dict[str, Any]:
                 items.append(summary)
             if payload.get("keysOnly"):
                 return {"ok": True, "keys": [[i["chain"], i["address"]] for i in items], "hidden": hidden}
+            if sort:
+                sort_library_items(items, sort)
             tokens = conn.execute("SELECT COUNT(*) FROM tokens").fetchone()[0]
             status = quiet_status(conn, quiet) | {"hidden": hidden, "shown": show_quiet}
             bots = bot_status(conn, quiet)
         finally:
             conn.close()
-    return {"ok": True, "total": len(items), "items": items[offset:offset + limit], "rules": RULES, "groups": LABEL_GROUPS,
+    return {"ok": True, "total": len(items), "items": items[offset:offset + limit], "sort": sort, "rules": RULES, "groups": LABEL_GROUPS,
             "tokens": tokens, "quiet": status, "bots": bots, "cardRule": CARD_RULE, "useLabels": USE_LABEL,
             **({"token": token_ca} if token_ca else {})}
 
@@ -2929,7 +2956,7 @@ def pump_sync_list(payload: dict[str, Any]) -> dict[str, Any]:
             if ca not in p["cas"]:
                 p["cas"].append(ca)
     due: list[tuple[tuple[int, int], dict[str, Any]]] = []
-    synced = failed = 0
+    synced = failed = kept = 0
     oldest: int | None = None
     for key, p in people.items():
         a = (accts.get(key) or {}).get("pump.fun") or {}
@@ -2939,6 +2966,7 @@ def pump_sync_list(payload: dict[str, Any]) -> dict[str, Any]:
             oldest = at if oldest is None else min(oldest, at)
         last_failed = bool(tried) and (not at or tried > at)
         failed += last_failed
+        kept += last_failed and bool(at)
         if not tried:
             rank, ok = (0, 0), True
         elif last_failed and str(a.get("note") or "").startswith("帐号名称对不上"):
@@ -2950,7 +2978,7 @@ def pump_sync_list(payload: dict[str, Any]) -> dict[str, Any]:
         if ok or everyone:
             due.append((rank, p | {"cas": p["cas"][:50]}))
     due.sort(key=lambda item: item[0])
-    return {"ok": True, "items": [p for _, p in due], "total": len(people), "synced": synced, "failed": failed, "oldest": oldest,
+    return {"ok": True, "items": [p for _, p in due], "total": len(people), "synced": synced, "failed": failed, "kept": kept, "oldest": oldest,
             "staleHours": PUMP_SYNC_STALE_HOURS, "retryHours": PUMP_SYNC_RETRY_HOURS, "rule": PLAT_ACCT_RULE}
 
 
