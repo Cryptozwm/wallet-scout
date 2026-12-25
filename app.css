@@ -1205,6 +1205,13 @@ body[data-tab="review"] #window-seg, body[data-tab="review"] #filter-btn { displ
 .lib-toolbar .end { display: flex; gap: 8px; margin-left: auto; }
 .lib-toolbar .lib-quiet-toggle { min-height: 36px; cursor: pointer; }
 .lib-quiet-note a { color: var(--info); text-decoration: underline; text-underline-offset: 2px; }
+.lib-maint-note { margin-top: 4px; }
+.lib-maint-more { display: inline; }
+.lib-maint-more summary { display: inline; cursor: pointer; color: var(--info); }
+.lib-maint-more ul { margin: 6px 0 2px; padding-left: 18px; }
+.lib-maint-more li { margin: 2px 0; }
+.lib-maint-note[data-tone="warning"] .lib-maint-more ul { color: var(--muted); }
+.lib-maint-note[data-tone="warning"] .lib-maint-more ul [data-tone="warning"] { color: var(--warn); }
 .library-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 14px; }
 .library-pager > div { display: flex; gap: 8px; }
 #library-rules { color: var(--ink-2); font-size: 14.5px; }

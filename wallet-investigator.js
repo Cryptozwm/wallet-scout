@@ -3535,6 +3535,56 @@ function renderLibraryQuiet(quiet, bots) {
   }
 }
 
+const libraryClock = (ts) => new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(ts * 1000);
+
+function libraryDuration(secs) {
+  const s = Math.max(0, Math.round(Number(secs) || 0));
+  if (s < 60) return `${s} 秒`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} 分${s % 60 ? ` ${s % 60} 秒` : ""}`;
+  return `${Math.floor(m / 60)} 小时${m % 60 ? ` ${m % 60} 分` : ""}`;
+}
+
+function libraryMaintHtml(maint) {
+  if (!maint) return { html: "", warn: false };
+  const steps = Array.isArray(maint.steps) ? maint.steps : [];
+  if (!maint.roundEnd && !maint.current && !steps.length) return { html: "背景维护：本机服务刚开，第一轮约 5 分钟后开始。", warn: false };
+  const now = Number(maint.now) || Date.now() / 1000;
+  const every = Number(maint.every) || 1800;
+  const failed = steps.filter((s) => !s.ok);
+  const stale = Boolean(maint.roundEnd && !maint.current && now - maint.roundEnd > every * 2.5);
+  const stuck = Boolean(maint.current && maint.currentSince && now - maint.currentSince > 3600);
+  let head = "还没跑完一轮";
+  if (maint.current) head = `这一轮 ${libraryClock(maint.roundStart)} 开始，正在「${escapeHtml(maint.current)}」（已 ${libraryDuration(now - maint.currentSince)}）`;
+  else if (maint.roundEnd) head = `上一轮 ${libraryClock(maint.roundEnd)} 跑完（花 ${libraryDuration(maint.roundEnd - maint.roundStart)}）`;
+  let tail = failed.length
+    ? `${failed.length} 步出错：${failed.map((s) => `${escapeHtml(s.name)}（${escapeHtml(s.error)}）`).join("、")}，下一轮会再试。`
+    : `${steps.length} 步都正常。`;
+  if (stale) tail += `已经 ${libraryDuration(now - maint.roundEnd)} 没有跑新的一轮，可能卡住了。`;
+  if (stuck) tail += "这一步跑超过 1 小时，可能卡住了。";
+  const rows = steps.map((s) => {
+    const state = s.ok ? "正常" : `<span data-tone="warning">出错：${escapeHtml(s.error)}</span>`;
+    const lastOk = !s.ok && s.lastOk ? `；上次正常 ${libraryClock(s.lastOk)}` : "";
+    const recentErr = s.ok && s.lastError && s.lastErrorAt && now - s.lastErrorAt < 86400 ? `；${libraryClock(s.lastErrorAt)} 出错过：${escapeHtml(s.lastError)}` : "";
+    return `<li><strong>${escapeHtml(s.name)}</strong>：${state}，${libraryClock(s.at)} 跑、花 ${libraryDuration(s.secs)}${s.note ? `，${escapeHtml(s.note)}` : ""}${lastOk}${recentErr}</li>`;
+  }).join("");
+  const more = rows ? `<details class="lib-maint-more"><summary>每一步</summary><ul>${rows}</ul></details>` : "";
+  return { html: `背景维护（每 ${Math.round(every / 60)} 分钟一轮）：${head}，${tail}${more}`, warn: failed.length > 0 || stale || stuck };
+}
+
+function renderLibraryMaint(maint) {
+  const box = $("library-maint-note");
+  if (!box) return;
+  const open = Boolean(box.querySelector("details")?.open);
+  const { html, warn } = libraryMaintHtml(maint);
+  box.hidden = !html;
+  if (!html) return;
+  box.innerHTML = html;
+  if (open) box.querySelector("details")?.setAttribute("open", "");
+  if (warn) box.dataset.tone = "warning";
+  else delete box.dataset.tone;
+}
+
 function libraryGmLine(item) {
   const g = item && item.gm;
   if (!g || !g.at) return "";
@@ -3577,6 +3627,7 @@ async function loadLibrary() {
     libraryUseCard(data);
     renderLibraryRules(data.rules, data.groups);
     renderLibraryQuiet(data.quiet, data.bots);
+    renderLibraryMaint(data.maint);
     const body = $("library-body");
     body.innerHTML = data.items.length ? data.items.map((item) => `<tr>
       <td data-label="链">${escapeHtml(item.chain)}</td>

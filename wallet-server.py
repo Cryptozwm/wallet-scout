@@ -1491,7 +1491,10 @@ class WalletHandler(SimpleHTTPRequestHandler):
                 return
             self.send_json(ext_api.ping())
             return
-        if self.path == "/api/health":
+        if bare == "/api/health":
+            if "deep" in urllib.parse.parse_qs(query):
+                self.send_json(deep_health())
+                return
             self.send_json({"ok": True, "service": "gmgn-local-proxy", "bind": "127.0.0.1"})
             return
         if self.path == "/api/credentials/status":
@@ -1681,18 +1684,71 @@ class WalletHandler(SimpleHTTPRequestHandler):
 def library_maintenance(first_delay: float = 300, every: float = 1800) -> None:
     time.sleep(first_delay)
     fetch = gmgn_paced
+    steps = (
+        ("标签改版重算", lambda: wallet_library.relabel_if_stale()),
+        ("查上游是不是服务钱包", wallet_library.classify_funders),
+        ("清服务钱包的同源群组", wallet_library.purge_service_clusters),
+        ("清仿冒地址", wallet_library.purge_spoofs),
+        ("更新币的最高价", lambda: wallet_library.refresh_tokens(fetch)),
+        ("快到期钱包补查 30 天统计", lambda: wallet_library.check_quiet_stats(fetch)),
+        ("平台用户补查 GMGN 战绩", lambda: wallet_library.refresh_platform_strength(fetch)),
+        ("pump.fun 盈利每天自动更新", pump_pnl_run.auto_if_due),
+        ("移出机器人", wallet_library.purge_bots),
+        ("查交易频率", lambda: wallet_library.check_bot_stats(fetch)),
+        ("移出机器人（查完频率）", wallet_library.purge_bots),
+        ("跟单纪录重算", wallet_library.refresh_follow_records),
+        ("每天清理低盈利", wallet_library.prune_if_due),
+        ("数据库日志并回", wallet_library.wal_checkpoint),
+    )
     while True:
-        for step in (lambda: wallet_library.relabel_if_stale(), wallet_library.classify_funders, wallet_library.purge_service_clusters, wallet_library.purge_spoofs, lambda: wallet_library.refresh_tokens(fetch),
-                     lambda: wallet_library.check_quiet_stats(fetch), lambda: wallet_library.refresh_platform_strength(fetch),
-                     pump_pnl_run.auto_if_due,
-                     wallet_library.purge_bots,
-                     lambda: wallet_library.check_bot_stats(fetch), wallet_library.purge_bots, wallet_library.refresh_follow_records,
-                     wallet_library.prune_if_due):
+        wallet_library.maint_round_begin()
+        for name, step in steps:
+            wallet_library.maint_step_start(name)
+            started, error, note = time.time(), None, ""
             try:
-                step()
-            except Exception:
-                pass
+                note = maint_note(step())
+            except Exception as exc:
+                error = (str(exc) or type(exc).__name__)[:200]
+            wallet_library.maint_step_end(name, started, error, note)
+        try:
+            wallet_library.maint_round_end()
+        except Exception:
+            pass
         time.sleep(every)
+
+
+def maint_note(result: object) -> str:
+    if not isinstance(result, dict):
+        return ""
+    if result.get("ok") is False and result.get("error"):
+        return f"没做完：{str(result['error'])[:150]}"
+    if result.get("rateLimited"):
+        return "GMGN 限流，剩下的下一轮再补"
+    errors = result.get("errors")
+    if isinstance(errors, list) and errors:
+        return f"有 {len(errors)} 笔失败，例如：{str(errors[0])[:120]}"
+    return str(result.get("note") or "")[:160]
+
+
+def deep_health() -> dict[str, object]:
+    lock = wallet_library.LOCK
+    holder = lock.holder()
+    started = time.monotonic()
+    got = lock.acquire(timeout=60)
+    waited = round(time.monotonic() - started, 2)
+    if got:
+        lock.release()
+    with wallet_library._MAINT_LOCK:
+        maint = {k: wallet_library.MAINT.get(k) for k in ("roundStart", "roundEnd", "current", "currentSince")}
+    collector: dict[str, object] | None = None
+    tracker = smart_money._tracker
+    if tracker is not None:
+        lasts = [f.get("lastAt") for f in tracker.feeds.values() if f.get("lastAt")]
+        collector = {"running": bool(tracker.thread and tracker.thread.is_alive()), "paused": bool(tracker.paused),
+                     "newestAgo": round(time.time() - max(lasts)) if lasts else None,
+                     "gmgnBlockedUntil": getattr(tracker.gmgn, "blocked_until", None)}
+    return {"ok": True, "deep": 1, "lockOk": got, "lockWait": waited, "holder": holder, "longHolds": list(lock.long_holds)[-10:],
+            "maint": maint, "collector": collector, "now": round(time.time())}
 
 
 def main() -> None:

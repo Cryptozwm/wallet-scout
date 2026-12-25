@@ -1,12 +1,14 @@
 
 from __future__ import annotations
 
+import collections
 import gzip
 import json
 import math
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
@@ -15,7 +17,50 @@ from oss_config import DATA_DIR, cfg
 
 DB_PATH = DATA_DIR / "wallet-library.sqlite3"
 ARCHIVE_DIR = DATA_DIR / "library-archive"
-LOCK = threading.Lock()
+
+
+class TimedLock:
+    LONG_HOLD = 1.0
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._since = 0.0
+        self._who = ""
+        self.long_holds: collections.deque[dict[str, Any]] = collections.deque(maxlen=30)
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        ok = self._lock.acquire(blocking, timeout)
+        if ok:
+            frame = sys._getframe(1)
+            if frame.f_code.co_name == "__enter__" and frame.f_back is not None:
+                frame = frame.f_back
+            self._who = f"{Path(frame.f_code.co_filename).stem}.{frame.f_code.co_name}"
+            self._since = time.monotonic()
+        return ok
+
+    def release(self) -> None:
+        held, who = time.monotonic() - self._since, self._who
+        self._who = ""
+        self._lock.release()
+        if held >= self.LONG_HOLD:
+            self.long_holds.append({"at": round(time.time()), "secs": round(held, 2), "who": who})
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *exc: Any) -> None:
+        self.release()
+
+    def locked(self) -> bool:
+        return self._lock.locked()
+
+    def holder(self) -> dict[str, Any] | None:
+        who, since = self._who, self._since
+        return {"who": who, "secs": round(time.monotonic() - since, 2)} if who and self._lock.locked() else None
+
+
+LOCK = TimedLock()
+_WAL_DONE: set[str] = set()
 
 PROFIT_USD = cfg('PROFIT_USD', 2000)
 LONG_PNL_USD = cfg('LONG_PNL_USD', 10000)
@@ -273,6 +318,16 @@ MIGRATIONS: dict[str, dict[str, str]] = {
 def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    if str(DB_PATH) not in _WAL_DONE:
+        try:
+            conn.execute("PRAGMA busy_timeout=2000")
+            if str(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]).lower() == "wal":
+                _WAL_DONE.add(str(DB_PATH))
+        except sqlite3.OperationalError:
+            pass
+        finally:
+            conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_size_limit=67108864")
     conn.executescript(SCHEMA)
     for table, columns in MIGRATIONS.items():
         have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
@@ -1092,7 +1147,7 @@ def search(payload: dict[str, Any]) -> dict[str, Any]:
         finally:
             conn.close()
     return {"ok": True, "total": len(items), "items": items[offset:offset + limit], "sort": sort, "rules": RULES, "groups": LABEL_GROUPS,
-            "tokens": tokens, "quiet": status, "bots": bots, "cardRule": CARD_RULE, "useLabels": USE_LABEL,
+            "tokens": tokens, "quiet": status, "bots": bots, "maint": maint_status(), "cardRule": CARD_RULE, "useLabels": USE_LABEL,
             **({"token": token_ca} if token_ca else {})}
 
 
@@ -1812,6 +1867,88 @@ def _state_put(conn: sqlite3.Connection, key: str, value: Any) -> None:
         conn.execute("DELETE FROM lib_state WHERE key=?", (key,))
     else:
         conn.execute("INSERT OR REPLACE INTO lib_state(key, value) VALUES (?,?)", (key, json.dumps(value, ensure_ascii=False)))
+
+
+MAINT_KEY = "maint:steps"
+MAINT_EVERY = 1800
+MAINT: dict[str, Any] = {}
+_MAINT_LOCK = threading.Lock()
+
+
+def _maint_load() -> None:
+    if MAINT:
+        return
+    try:
+        with LOCK:
+            conn = connect()
+            try:
+                saved = _state_get(conn, MAINT_KEY) or {}
+            finally:
+                conn.close()
+    except Exception:
+        saved = {}
+    with _MAINT_LOCK:
+        if not MAINT:
+            MAINT.update({"roundStart": saved.get("roundStart"), "roundEnd": saved.get("roundEnd"), "current": None, "currentSince": None,
+                          "order": list(saved.get("order") or []), "steps": dict(saved.get("steps") or {})})
+
+
+def maint_round_begin() -> None:
+    _maint_load()
+    with _MAINT_LOCK:
+        MAINT.update(roundStart=round(time.time()), current=None, currentSince=None)
+
+
+def maint_step_start(name: str) -> None:
+    with _MAINT_LOCK:
+        MAINT.update(current=name, currentSince=round(time.time()))
+        if name not in MAINT["order"]:
+            MAINT["order"].append(name)
+
+
+def maint_step_end(name: str, started: float, error: str | None = None, note: str = "") -> None:
+    now = time.time()
+    with _MAINT_LOCK:
+        old = MAINT["steps"].get(name) or {}
+        step = {"at": round(started), "secs": round(now - started, 1), "ok": error is None, "error": error or "", "note": note[:160],
+                "lastOk": round(now) if error is None else old.get("lastOk"),
+                "lastError": error or old.get("lastError") or "", "lastErrorAt": round(now) if error else old.get("lastErrorAt")}
+        MAINT["steps"][name] = step
+        MAINT.update(current=None, currentSince=None)
+
+
+def maint_round_end() -> None:
+    with _MAINT_LOCK:
+        MAINT["roundEnd"] = round(time.time())
+        saved = {k: MAINT[k] for k in ("roundStart", "roundEnd", "order", "steps")}
+    with LOCK:
+        conn = connect()
+        try:
+            _state_put(conn, MAINT_KEY, saved)
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def maint_status() -> dict[str, Any]:
+    _maint_load()
+    with _MAINT_LOCK:
+        steps = [{"name": n} | MAINT["steps"][n] for n in MAINT["order"] if n in MAINT["steps"]]
+        return {"every": MAINT_EVERY, "roundStart": MAINT.get("roundStart"), "roundEnd": MAINT.get("roundEnd"),
+                "current": MAINT.get("current"), "currentSince": MAINT.get("currentSince"), "now": round(time.time()), "steps": steps}
+
+
+def wal_checkpoint() -> dict[str, Any]:
+    conn = sqlite3.connect(DB_PATH, timeout=5)
+    try:
+        conn.execute("PRAGMA journal_size_limit=67108864")
+        busy, pages, done = conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+    finally:
+        conn.close()
+    wal = DB_PATH.with_name(DB_PATH.name + "-wal")
+    size = wal.stat().st_size if wal.exists() else 0
+    return {"busy": bool(busy), "pages": pages, "done": done, "walBytes": size,
+            "note": f"日志 {size / 1e6:.1f} MB，并回 {done}/{pages} 页" if pages >= 0 else "不是 WAL 模式"}
 
 
 def _local_time(ts: float, fmt: str = "%Y-%m-%d %H:%M") -> str:
