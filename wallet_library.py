@@ -35,6 +35,8 @@ class TimedLock:
             if frame.f_code.co_name == "__enter__" and frame.f_back is not None:
                 frame = frame.f_back
             self._who = f"{Path(frame.f_code.co_filename).stem}.{frame.f_code.co_name}"
+            if frame.f_code.co_name == "db" and frame.f_back is not None:
+                self._who += f"（{frame.f_back.f_code.co_name}）"
             self._since = time.monotonic()
         return ok
 
@@ -60,6 +62,23 @@ class TimedLock:
 
 
 LOCK = TimedLock()
+
+LOW_POOL_USD = 500
+LOW_POOL_KEEP = 86400
+
+
+def pool_state(tok: Any, now: float) -> tuple[float | None, bool]:
+    if tok is None or tok["liquidity"] is None:
+        return None, False
+    if tok["liquidity"] >= LOW_POOL_USD:
+        return tok["liquidity"], False
+    keys = tok.keys()
+    at, usd = (tok["pool_at"], tok["pool_usd"]) if "pool_at" in keys and "pool_usd" in keys else (None, None)
+    if usd is None or not at or not now - LOW_POOL_KEEP <= at <= now + 60:
+        return None, False
+    return usd, usd < LOW_POOL_USD
+
+
 _WAL_DONE: set[str] = set()
 
 PROFIT_USD = cfg('PROFIT_USD', 2000)

@@ -332,7 +332,10 @@ async function fetchJson(url, options = {}, timeout = 25000) {
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(url, { ...options, signal: controller.signal, cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const body = options.readError ? await response.json().catch(() => null) : null;
+      throw new Error(body?.error || `HTTP ${response.status}`);
+    }
     return await response.json();
   } catch (error) {
     if (error.name === "AbortError") throw new Error("API 逾时");
@@ -1055,6 +1058,7 @@ async function fetchDexPairs(contract, requestedChain) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ chain, address: contract }),
+      readError: true,
     });
     const pairs = Array.isArray(payload.pairs) ? payload.pairs : [];
     return pairs.map((pair) => ({ ...pair, detectedChain: chain }));
@@ -1063,7 +1067,16 @@ async function fetchDexPairs(contract, requestedChain) {
   const normalized = normalizeAddress(contract);
   const exact = pairs.filter((pair) => [pair.baseToken?.address, pair.quoteToken?.address].map(normalizeAddress).includes(normalized));
   const sourceName = CHAINS[requestedChain]?.marketSource || "DexScreener";
-  if (!exact.length) throw new Error(`${sourceName} 找不到此完整 CA 的有效交易池；请确认地址与链。`);
+  if (!exact.length) {
+    const failed = [...new Set(results.map((result, i) => {
+      if (result.status !== "rejected") return "";
+      const source = CHAINS[chainNames[i]]?.marketSource || "DexScreener";
+      const reason = String(result.reason?.message || "查找失败");
+      return reason.startsWith(source) ? reason : `${source}：${reason}`;
+    }).filter(Boolean))];
+    if (failed.length) throw Object.assign(new Error(failed.join("；")), { lookupFailed: true });
+    throw new Error(`${sourceName} 找不到此完整 CA 的有效交易池；请确认地址与链。`);
+  }
   const timedPairs = exact.filter((pair) => Number.isFinite(Number(pair.pairCreatedAt)) && Number(pair.pairCreatedAt) > 0);
   if (!timedPairs.length) throw new Error(`${sourceName} 找到交易池，但没有可验证的创建时间，因此不能排序开盘首买。`);
   timedPairs.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
@@ -2064,7 +2077,8 @@ async function runCaScan(event) {
   document.body.classList.add("is-scanning");
   try {
     await refreshCredentialStatus().catch(() => undefined);
-    setStatus("scan-status", "正在由 DexScreener 自动定位链与最大流动性池...");
+    const marketSource = CHAINS[requestedChain]?.marketSource || "DexScreener";
+    setStatus("scan-status", `正在由 ${marketSource} 自动定位链与最大流动性池...`);
     let market;
     let chain;
     let gmgn;
@@ -2080,11 +2094,11 @@ async function runCaScan(event) {
       chain = requestedChain === "Auto"
         ? isSolanaAddress(contract) ? "Solana" : await detectEvmContractChain(contract)
         : requestedChain;
-      setStatus("scan-status", `DexScreener 没有交易池，正在用 GMGN 开盘平台数据确认 ${chain}...`);
+      setStatus("scan-status", `${dexError.lookupFailed ? `${dexError.message}；先` : `${marketSource} 没有交易池，正在`}用 GMGN 开盘平台数据确认 ${chain}...`);
       gmgn = await fetchLocalGmgn("token", chain, contract)
         .then((response) => normalizeGmgnTokenResult(response, chain))
         .catch((error) => ({ response: { ok: false, status: "failed", errors: { proxy: error.message } }, info: {}, security: {}, wallets: [], error: error.message }));
-      if (!gmgn.response?.ok) throw new Error(`DexScreener：${dexError.message}；GMGN：${gmgn.error || "没有回传"}`);
+      if (!gmgn.response?.ok) throw new Error(`${dexError.lookupFailed ? dexError.message : `${marketSource}：${dexError.message}`}；GMGN：${gmgn.error || "没有回传"}`);
       market = marketFromGmgn(gmgn, chain, contract);
       market.dexError = dexError.message;
     }

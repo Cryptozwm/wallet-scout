@@ -250,6 +250,7 @@ SIGNAL_RULES = [
     f"评分风格是「发币方」或「机器人」的再乘 {SIGNAL['badStyleFactor']:g}；你标的高手 +{SIGNAL['allyBonus']:g}，标内幕／庄的至少 {SIGNAL['insiderMin']:g}",
     f"「有份量」＝份量 {SIGNAL['solidWeight']:g} 以上",
     f"买了又卖掉 {SIGNAL['exitShare']:.0%} 以上的算「已出场」：份量只算 {SIGNAL['exitedWeight']:.0%}，也不算进有份量的钱包数",
+    f"池子快空了（行情站和 GMGN 查到的金额都低于 ${wl.LOW_POOL_USD}）的币标红色警示，最多只给「中」，因为可能卖不掉；只有行情站说少、GMGN 没确认的不标",
     f"每个钱包在时间窗内的买进要到筛选里的「单笔至少」（预设 ${SIGNAL_LOG_MIN_USD:,.0f}）才算；只看发射台出来的币（筛选可以关）、市值 {MAX_MEME_MCAP / 1e8:g} 亿以下；包装币（WBTC 之类）和代币化股票（NVDAx 之类）不列；筛选的「市值上限」可以再压低（预设不限），不知道市值的照样列",
     "你标成捆绑／恶／机器人的钱包不算份量，只当警示；标「我」的、静音的完全排除",
     f"还拿着的钱包里有机器人会标警示；筛选打开「排除有机器人的信号」就不列（覆盘照样记）。机器人＝评分时查到 30 天买卖 {SIGNAL_BOT_TRADES:,} 笔以上，"
@@ -388,6 +389,10 @@ def connect() -> sqlite3.Connection:
             conn.execute("UPDATE sm_wallets SET pnl30_usd=json_extract(stats, '$.realized'), pnl30_at=scored_at "
                          "WHERE scored_at IS NOT NULL AND json_valid(stats) AND json_extract(stats, '$.realized') IS NOT NULL")
             conn.commit()
+        if "pool_at" not in {r["name"] for r in conn.execute("PRAGMA table_info(sm_tokens)")}:
+            conn.execute("ALTER TABLE sm_tokens ADD COLUMN pool_usd REAL")
+            conn.execute("ALTER TABLE sm_tokens ADD COLUMN pool_at INTEGER")
+            conn.commit()
         if not get_state(conn, "rh_retired_v1", 0):
             _retire_robinhood(conn)
             conn.commit()
@@ -427,6 +432,18 @@ def db(fn: Callable[[sqlite3.Connection], Any]) -> Any:
             return result
         finally:
             conn.close()
+
+
+def db_read(fn: Callable[[sqlite3.Connection], Any]) -> Any:
+    if not _schema_ready:
+        return db(fn)
+    conn = connect()
+    try:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        return fn(conn)
+    finally:
+        conn.close()
 
 
 def get_state(conn: sqlite3.Connection, key: str, default: Any) -> Any:
@@ -780,6 +797,8 @@ class Tracker:
         self.review_thread: threading.Thread | None = None
         self._cov: tuple[float, int, set[int]] | None = None
         self.next_snap = 0.0
+        self.next_pool = 0.0
+        self.pool_tries: dict[tuple[str, str], float] = {}
         self.snap_tries: dict[int, int] = {}
         self.snap_stats: dict[str, Any] = {"done": 0, "failed": 0, "lastAt": None, "lastError": ""}
 
@@ -854,6 +873,11 @@ class Tracker:
                 return
         if self.mine.get("running"):
             return
+        if now >= self.next_pool:
+            self.next_pool = now + 60
+            if self.check_low_pool():
+                self.next_pool = time.time() + 10
+                return
         for chain, sc in self.screen.items():
             if now >= sc["nextAt"]:
                 self.screen_watch(chain)
@@ -1369,6 +1393,32 @@ class Tracker:
             self.snap_tries = {k: self.snap_tries[k] for k in keep}
         return True
 
+    def check_low_pool(self) -> bool:
+        now = now_ts()
+
+        def low(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+            return conn.execute(
+                "SELECT k.chain, k.ca FROM sm_tokens k WHERE k.liquidity<? AND k.price_at>=? AND COALESCE(k.pool_at, 0)<? "
+                "AND (SELECT COUNT(DISTINCT t.maker) FROM sm_trades t WHERE t.chain=k.chain AND t.token=k.ca AND t.side='buy' AND t.ts>=?)>=2 "
+                "ORDER BY COALESCE(k.pool_at, 0), k.price_at DESC LIMIT 20",
+                (wl.LOW_POOL_USD, now - 86400, now - LOW_POOL_RECHECK, now - 86400)).fetchall()
+
+        self.pool_tries = {k: t for k, t in self.pool_tries.items() if t > now - LOW_POOL_RECHECK}
+        row = next((r for r in db_read(low) if (r["chain"], r["ca"]) not in self.pool_tries), None)
+        if row is None:
+            return False
+        chain, ca = row["chain"], row["ca"]
+        try:
+            data = self.gmgn.call("/v1/token/info", {"chain": chain, "address": ca}, 1, stop=self.stop)
+        except RateLimited:
+            raise
+        except RuntimeError:
+            self.pool_tries[(chain, ca)] = now
+            return True
+        usd = gmgn_pool_usd(data)
+        db(lambda conn: conn.execute("UPDATE sm_tokens SET pool_usd=?, pool_at=? WHERE chain=? AND ca=?", (usd, now_ts(), chain, ca)))
+        return True
+
     def log_signals(self) -> None:
         started = time.monotonic()
         cursor = int(db(lambda conn: get_state(conn, "signal_log_cursor", 0)) or 0)
@@ -1604,16 +1654,30 @@ def sync_labels() -> int:
     return db(work)
 
 
+PRUNE_BATCH = 500
+
+
 def prune() -> None:
-    def work(conn: sqlite3.Connection) -> None:
-        now = now_ts()
-        base = ",".join("?" * len(BASE_TOKENS))
-        conn.execute(f"INSERT OR IGNORE INTO sm_trades_archive ({TRADE_COLS}) SELECT {TRADE_COLS} FROM sm_trades "
-                     f"WHERE ts<? AND ts>=? AND token NOT IN ({base})", (now - KEEP_SECONDS, now - TRADE_ARCHIVE_SECONDS, *BASE_TOKENS))
-        conn.execute("DELETE FROM sm_trades WHERE ts<?", (now - KEEP_SECONDS,))
-        conn.execute(f"DELETE FROM sm_trades WHERE token IN ({base})", tuple(BASE_TOKENS))
-        conn.execute("DELETE FROM sm_trades_archive WHERE ts<?", (now - TRADE_ARCHIVE_SECONDS,))
-    db(work)
+    now = now_ts()
+    base = ",".join("?" * len(BASE_TOKENS))
+
+    def move(conn: sqlite3.Connection) -> int:
+        ids = [r[0] for r in conn.execute("SELECT rowid FROM sm_trades WHERE ts<? LIMIT ?", (now - KEEP_SECONDS, PRUNE_BATCH))]
+        if ids:
+            marks = ",".join("?" * len(ids))
+            conn.execute(f"INSERT OR IGNORE INTO sm_trades_archive ({TRADE_COLS}) SELECT {TRADE_COLS} FROM sm_trades "
+                         f"WHERE rowid IN ({marks}) AND ts>=? AND token NOT IN ({base})", (*ids, now - TRADE_ARCHIVE_SECONDS, *BASE_TOKENS))
+            conn.execute(f"DELETE FROM sm_trades WHERE rowid IN ({marks})", ids)
+        return len(ids)
+
+    def expire(conn: sqlite3.Connection) -> int:
+        return conn.execute("DELETE FROM sm_trades_archive WHERE rowid IN (SELECT rowid FROM sm_trades_archive WHERE ts<? LIMIT ?)",
+                            (now - TRADE_ARCHIVE_SECONDS, PRUNE_BATCH)).rowcount
+
+    db(lambda conn: conn.execute(f"DELETE FROM sm_trades WHERE token IN ({base})", tuple(BASE_TOKENS)))
+    for step in (move, expire):
+        while db(step) >= PRUNE_BATCH:
+            time.sleep(0.05)
 
 
 def trade_coverage(conn: sqlite3.Connection, since: int) -> set[int]:
@@ -1661,19 +1725,72 @@ def backfill_follow(limit: int = 3000) -> int:
     return db(work)
 
 
+PRICE_SLOTS = {"bsc": 90, "sol": 120, "xlayer": 90}
+PRICE_SLOTS_OTHER = 30
+GECKO_PRICE_EVERY = 60
+_gecko_price_at: dict[str, float] = {}
+SIGNAL_SEEN_SECONDS = 180
+_signal_seen: dict[tuple[str, str], float] = {}
+
+
+def note_signals(signals: list[dict[str, Any]]) -> None:
+    now = time.time()
+    if len(_signal_seen) > 2000:
+        for key in [k for k, t in list(_signal_seen.items()) if now - t > SIGNAL_SEEN_SECONDS]:
+            _signal_seen.pop(key, None)
+    _signal_seen.update({(s["chain"], s["ca"]): now for s in signals})
+
+
+LOW_POOL_RECHECK = 3600
+
+
+def gmgn_pool_usd(data: Any) -> float | None:
+    d = data[0] if isinstance(data, list) and data else data
+    if not isinstance(d, dict):
+        return None
+    pool = d.get("pool") if isinstance(d.get("pool"), dict) else {}
+    raw = d.get("liquidity") if d.get("liquidity") not in (None, "") else pool.get("liquidity")
+    if raw in (None, ""):
+        return None
+    if (d.get("launchpad_platform") or d.get("launchpad")) and num(d.get("launchpad_status"), 1) == 0:
+        return None
+    return num(raw)
+
+
+def hot_tokens(conn: sqlite3.Connection, since: int) -> dict[str, list[str]]:
+    fresh = time.time() - SIGNAL_SEEN_SECONDS
+    out: dict[str, list[str]] = {}
+    seen: set[tuple[str, str]] = set()
+
+    def add(chain: str, token: str) -> None:
+        tokens = out.setdefault(chain, [])
+        if (chain, token) not in seen and len(tokens) < PRICE_SLOTS.get(chain, PRICE_SLOTS_OTHER):
+            seen.add((chain, token))
+            tokens.append(token)
+
+    for (chain, token), at in sorted(_signal_seen.copy().items(), key=lambda kv: -kv[1]):
+        if at >= fresh:
+            add(chain, token)
+    for r in conn.execute("SELECT chain, token, COUNT(DISTINCT maker) n FROM sm_trades WHERE ts>=? AND side='buy' "
+                          "GROUP BY chain, token ORDER BY n DESC, MAX(ts) DESC", (since,)):
+        add(r["chain"], r["token"])
+    return out
+
+
 def refresh_prices() -> None:
     since = now_ts() - 6 * 3600
-
-    def hot(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-        return conn.execute("SELECT chain, token, COUNT(DISTINCT maker) n FROM sm_trades WHERE ts>=? AND side='buy' "
-                            "GROUP BY chain, token ORDER BY n DESC, MAX(ts) DESC LIMIT 120", (since,)).fetchall()
-
-    rows = db(hot)
-    by_chain: dict[str, list[str]] = {}
-    for r in rows:
-        by_chain.setdefault(r["chain"], []).append(r["token"])
-    for chain, tokens in by_chain.items():
+    for chain, tokens in db_read(lambda conn: hot_tokens(conn, since)).items():
+        if chain in GECKO_CHAIN:
+            if time.time() - _gecko_price_at.get(chain, 0) < GECKO_PRICE_EVERY - 5:
+                continue
+            _gecko_price_at[chain] = time.time()
         fetch_dex_prices(chain, tokens)
+
+
+def save_price(conn: sqlite3.Connection, chain: str, ca: str, price: float, mcap: float, liquidity: float | None, src: str, stamp: int) -> None:
+    upsert_token(conn, chain, ca, price=price, mcap=mcap, price_src=src, price_at=stamp)
+    if liquidity is not None:
+        conn.execute("UPDATE sm_tokens SET liquidity=? WHERE chain=? AND ca=?", (liquidity, chain, ca))
 
 
 def fetch_dex_prices(chain: str, tokens: list[str]) -> None:
@@ -1694,15 +1811,16 @@ def fetch_dex_prices(chain: str, tokens: list[str]) -> None:
         best: dict[str, dict[str, Any]] = {}
         for p in pairs if isinstance(pairs, list) else []:
             ca = norm_addr((p.get("baseToken") or {}).get("address"))
-            liq = num((p.get("liquidity") or {}).get("usd"))
-            if ca and (ca not in best or liq > best[ca]["liq"]):
+            raw = (p.get("liquidity") or {}).get("usd")
+            liq = None if raw is None else num(raw)
+            if ca and (ca not in best or (liq or 0) > (best[ca]["liq"] or 0)):
                 best[ca] = {"liq": liq, "price": num(p.get("priceUsd")), "mcap": num(p.get("marketCap") or p.get("fdv"))}
         stamp = now_ts()
 
         def write(conn: sqlite3.Connection, best: dict[str, dict[str, Any]] = best) -> None:
             for ca, b in best.items():
                 if b["price"] > 0:
-                    upsert_token(conn, chain, ca, price=b["price"], mcap=b["mcap"], liquidity=b["liq"], price_src="DexScreener", price_at=stamp)
+                    save_price(conn, chain, ca, b["price"], b["mcap"], b["liq"], "DexScreener", stamp)
 
         db(write)
 
@@ -1724,7 +1842,7 @@ def fetch_gecko_prices(chain: str, tokens: list[str]) -> None:
         def write(conn: sqlite3.Connection, price: dict[str, Any] = price, mcap: dict[str, Any] = mcap, liq: dict[str, Any] = liq) -> None:
             for ca, p in price.items():
                 if num(p) > 0:
-                    upsert_token(conn, chain, norm_addr(ca), price=num(p), mcap=num(mcap.get(ca)), liquidity=num(liq.get(ca)), price_src="GeckoTerminal", price_at=stamp)
+                    save_price(conn, chain, norm_addr(ca), num(p), num(mcap.get(ca)), None if liq.get(ca) is None else num(liq[ca]), "GeckoTerminal", stamp)
 
         db(write)
 
@@ -2512,18 +2630,22 @@ def wallet_brief(chain: str, address: str, row: sqlite3.Row | None, label: dict[
             "pnl30": pnl30, "pnl30At": pnl30_at if pnl30 is not None else None, "pnlTier": profit_tier(pnl30), "bot": bot}
 
 
+OVERVIEW_MAX_TRADES = 250_000
+
+
 def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None = None, full: bool = False) -> dict[str, Any]:
     chain = payload.get("chain") if payload.get("chain") in CHAINS else None
     window = int(clamp(num(payload.get("window"), 1800), 300, 86400))
     min_usd = clamp(num(payload.get("minUsd"), 30), 0, 1_000_000)
     launchpad_only = payload.get("launchpadOnly", True) is not False
     max_mcap = clamp(num(payload.get("maxMcap"), 0), 0, MAX_MEME_MCAP)
+    limit = int(clamp(num(payload.get("limit"), 40), 1, 1000))
     no_bots = payload.get("noBots") is True
     now = at or now_ts()
     since = now - window
 
     def work(conn: sqlite3.Connection) -> dict[str, Any]:
-        q = "SELECT * FROM sm_trades WHERE ts>=? AND ts<=?" + (" AND chain=?" if chain else "") + " ORDER BY ts DESC LIMIT 40000"
+        q = "SELECT * FROM sm_trades WHERE ts>=? AND ts<=?" + (" AND chain=?" if chain else "") + f" ORDER BY ts DESC LIMIT {OVERVIEW_MAX_TRADES}"
         upper = now if at else now + 86400
         trades = conn.execute(q, (since, upper, chain) if chain else (since, upper)).fetchall()
         pairs = {(t["chain"], t["maker"]) for t in trades}
@@ -2612,10 +2734,14 @@ def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None
             tok = token_rows.get((c, ca))
             if non_meme(c, ca, (tok["symbol"] if tok is not None else "") or g["symbol"]) or (launchpad_only and not (tok is not None and tok["launchpad"])):
                 continue
+            pool_usd, pool_dry = wl.pool_state(tok, now)
+            if pool_dry and strength == "strong":
+                strength = "medium"
             last_price = (g["last"] or {}).get("price") or 0
             cur, cur_src = last_price, "最近一笔聪明钱成交"
-            if tok is not None and tok["price"] and tok["price_at"] and now - 180 <= tok["price_at"] <= now + 60:
-                cur, cur_src = tok["price"], "DexScreener"
+            wrong_pool = tok is not None and tok["liquidity"] is not None and tok["liquidity"] < wl.LOW_POOL_USD and not pool_dry
+            if tok is not None and tok["price"] and tok["price_at"] and now - 180 <= tok["price_at"] <= now + 60 and not (wrong_pool and last_price):
+                cur, cur_src = tok["price"], tok["price_src"] or "DexScreener"
             entry_price = entry_num / entry_den if entry_den else 0
             supply = (tok["supply"] if tok is not None else 0) or 0
             mcap = cur * supply if cur and supply else (tok["mcap"] if tok is not None else None)
@@ -2640,6 +2766,8 @@ def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None
                 if b["kol"]:
                     mix["kol"] = mix.get("kol", 0) + 1
             flags = []
+            if pool_dry:
+                flags.append({"level": "danger", "text": f"池子快空了（只剩 ${pool_usd:,.0f}），可能卖不掉"})
             if risk:
                 kinds = {r["kind"] for r in risk}
                 flags.append({"level": "danger", "text": f"你标的{'／'.join(KIND_TEXT[k] for k in sorted(kinds))}也在买（{len(risk)} 个）"})
@@ -2660,7 +2788,7 @@ def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None
                 "change": (cur / entry_price - 1) if cur and entry_price else None,
                 "entryMcap": entry_price * supply if entry_price and supply else None,
                 "mcap": mcap,
-                "liquidity": tok["liquidity"] if tok is not None else None,
+                "liquidity": pool_usd,
                 "buyers": buyers[:12], "risk": risk[:6], "flags": flags, "mix": mix,
                 "points": sorted(points, key=lambda p: p["t"] or 0)[-48:],
                 **({"allBuyers": buyers} if full else {}),
@@ -2685,12 +2813,15 @@ def overview(payload: dict[str, Any], tracker: Tracker | None, *, at: int | None
                          "wallet": {k: b[k] for k in ("grade", "label", "kind", "name", "twitter", "kol", "weight", "watch")}})
             if len(feed) >= 160:
                 break
-        return {"signals": signals if full else signals[:40], "feed": feed, "window": window, "minUsd": min_usd,
+        return {"signals": signals if full else signals[:limit], "total": len(signals), "feed": feed, "window": window, "minUsd": min_usd,
                 "counts": {"trades": len(trades), "wallets": len(pairs), "tokens": len(groups),
                            "strong": sum(s["strength"] == "strong" for s in signals), "medium": sum(s["strength"] == "medium" for s in signals),
+                           "weak": sum(s["strength"] == "weak" for s in signals),
                            "overCap": over_cap, "maxMcap": max_mcap, "botSkipped": bot_skipped, "noBots": no_bots}}
 
-    result = db(work)
+    result = db_read(work)
+    if at is None:
+        note_signals(result["signals"])
     return {"ok": True, "now": now, **result, "tracker": tracker.snapshot() if tracker else None,
             "rules": {"signal": SIGNAL_RULES, "score": SCORE_RULES, "penalties": PENALTIES, "grade": GRADE_TEXT}}
 
@@ -2708,6 +2839,7 @@ def token_detail(payload: dict[str, Any]) -> dict[str, Any]:
         trades = conn.execute("SELECT * FROM sm_trades WHERE chain=? AND token=? ORDER BY ts", (chain, ca)).fetchall()
         tok = conn.execute("SELECT * FROM sm_tokens WHERE chain=? AND ca=?", (chain, ca)).fetchone()
         info = dict(tok) if tok is not None else {"chain": chain, "ca": ca}
+        info["liquidity"], info["poolDry"] = wl.pool_state(tok, now_ts())
         priced = [t for t in trades if t["price"]]
         if not info.get("price") and priced:
             info.update(price=priced[-1]["price"], price_src="最近一笔聪明钱成交", price_at=priced[-1]["ts"])

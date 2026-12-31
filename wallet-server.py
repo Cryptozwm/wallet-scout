@@ -1334,7 +1334,37 @@ def analyze_quick(payload: Any, credentials: dict[str, str]) -> dict[str, Any]:
     return result
 
 
+GECKO_FRESH, GECKO_STALE = 60, 900
+GECKO_RETRY_WAITS = (1.5, 3.0, 5.0)
+_gecko_cache: dict[tuple[str, str], tuple[float, dict[str, Any]]] = {}
+
+
 def gecko_pairs(chain: str, address: str) -> dict[str, Any]:
+    key = (chain, address.lower())
+    hit = _gecko_cache.get(key)
+    if hit and time.time() - hit[0] < GECKO_FRESH:
+        return hit[1]
+    for wait in (*GECKO_RETRY_WAITS, None):
+        try:
+            result = _gecko_pairs(chain, address)
+            break
+        except RuntimeError as exc:
+            if "429" in str(exc) and wait is not None:
+                time.sleep(wait)
+                continue
+            if hit and time.time() - hit[0] < GECKO_STALE:
+                return hit[1]
+            if "429" in str(exc):
+                raise RuntimeError("GeckoTerminal 查太频繁被限流，过 1 分钟再查一次") from exc
+            raise
+    if len(_gecko_cache) > 300:
+        for old in sorted(_gecko_cache, key=lambda k: _gecko_cache[k][0])[:150]:
+            _gecko_cache.pop(old, None)
+    _gecko_cache[key] = (time.time(), result)
+    return result
+
+
+def _gecko_pairs(chain: str, address: str) -> dict[str, Any]:
     if not is_valid_address("bsc", address):
         raise ValueError("代币地址格式不正确")
     address = address.lower()

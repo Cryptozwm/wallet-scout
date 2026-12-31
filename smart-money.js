@@ -195,7 +195,7 @@ async function refresh(force) {
   if (document.hidden && !force) return;
   try {
     const data = await api("/api/smart/overview", { chain: state.chain || null, window: state.window, minUsd: state.minUsd, launchpadOnly: state.launchpadOnly,
-      maxMcap: state.maxMcap, noBots: state.noBots });
+      maxMcap: state.maxMcap, noBots: state.noBots, limit: state.showAll ? 1000 : 40 });
     state.data = data;
     state.fetchedAt = Date.now();
     renderStatus();
@@ -442,6 +442,18 @@ function renderSignals() {
   }
   box.append(signalHead());
   for (const sig of signals) box.append(signalRow(sig));
+  const hidden = (d.total ?? signals.length) - d.signals.length;
+  if (hidden > 0 || (state.showAll && d.total > 40)) {
+    const left = (k) => c[k] - signals.filter((s) => s.strength === k).length;
+    const kinds = [["强", left("strong")], ["中", left("medium")], ["单一", left("weak")]].filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join("、");
+    box.append(h("div", { class: "sig-more" },
+      h("span", { text: hidden > 0 ? `还有 ${hidden} 个信号没列出来${kinds ? `（${kinds}）` : ""}` : `${d.total} 个信号全部列出来了` }),
+      h("button", { type: "button", class: "btn btn-sm", text: hidden > 0 ? `全部显示（${d.total} 个）` : "只看前 40 个", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        state.showAll = hidden > 0;
+        await refresh(true);
+      } })));
+  }
 }
 
 function sideText(t) {

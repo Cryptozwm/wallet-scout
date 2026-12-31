@@ -759,6 +759,7 @@ body[data-tab="review"] #window-seg, body[data-tab="review"] #filter-btn { displ
 .warn-mark.down { color: var(--down); }
 .cell-num .k { display: none; }
 .sig-row:not(.sig-head) .tl-scale { display: none; }
+.sig-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; padding: 14px 16px; color: var(--muted); font-size: 13.5px; }
 .sig-head .tl-scale { margin: 0; color: var(--muted); font-size: 13px; }
 .cell-num { display: grid; gap: 1px; min-width: 0; font-family: var(--font-num); font-size: 15.5px; white-space: nowrap; }
 .cell-num small { color: var(--muted); font-family: var(--font-ui); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }

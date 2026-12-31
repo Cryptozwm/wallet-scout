@@ -334,7 +334,7 @@ def _sm_token(conn: sqlite3.Connection, sm_chain: str, ca: str) -> dict[str, Any
     price, supply = _num(r["price"]), _num(r["supply"])
     return {"symbol": r["symbol"] or "", "launchpad": r["launchpad"] or "", "logo": r["logo"] or "", "price": price,
             "priceAt": r["price_at"], "priceSrc": r["price_src"] or "", "mcap": price * supply if price and supply else _num(r["mcap"]),
-            "athMc": _num(r["ath_mc"]), "liquidity": _num(r["liquidity"])}
+            "athMc": _num(r["ath_mc"]), "liquidity": _num(wl.pool_state(r, time.time())[0])}
 
 
 _ADDRISH = ("…", "...")

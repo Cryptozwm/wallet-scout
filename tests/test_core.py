@@ -2,6 +2,7 @@
 
 Run from the project folder:  python -m unittest discover -s tests -v
 """
+import importlib.util
 import json
 import os
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 TMP = tempfile.TemporaryDirectory()
@@ -20,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 import oss_config  # noqa: E402
 import smart_money as sm  # noqa: E402
+import wallet_library as wl  # noqa: E402
 
 
 def addr(n: int) -> str:
@@ -169,6 +172,95 @@ class SignalTest(unittest.TestCase):
         for i in range(4):
             self.add(i + 1, "D", 1000)
         self.assertIsNone(self.strength())
+
+    def pool(self, market, gmgn):
+        """Set the pool size seen by the market site and the size confirmed by GMGN (None = not checked)."""
+        now = int(time.time())
+        sm.db(lambda conn: conn.execute("UPDATE sm_tokens SET liquidity=?, pool_usd=?, pool_at=? WHERE ca=?",
+                                        (market, gmgn, now if gmgn is not None else None, self.token)))
+        return sm.overview({"chain": "bsc", "window": 3600, "minUsd": 50}, None)["signals"][0]
+
+    def test_empty_pool_needs_both_sources(self):
+        for i in range(sm.SIGNAL["strongWallets"]):
+            self.add(i + 1, "A", sm.SIGNAL["strongUsd"])
+        for market, gmgn, strength, shown, warned in ((9000, None, "strong", 9000, False), (2, None, "strong", None, False),
+                                                      (2, 8000, "strong", 8000, False), (2, 12, "medium", 12, True)):
+            s = self.pool(market, gmgn)
+            self.assertEqual((s["strength"], s["liquidity"], any(f["level"] == "danger" for f in s["flags"])), (strength, shown, warned))
+
+    def test_limit_keeps_total(self):
+        per = sm.SIGNAL["mediumUsd"]
+        self.add(1, "A", per)
+        self.add(2, "A", per)
+
+        def more(conn):
+            for i in range(3):
+                conn.execute("INSERT INTO sm_tokens (chain, ca, symbol, launchpad, supply, mcap) VALUES ('bsc', ?, 'T', 'fourmeme', 1e9, 50000)", (addr(0xB0 + i),))
+                conn.execute("INSERT INTO sm_trades (chain, tx, maker, token, side, symbol, usd, amount, price, ts, source) "
+                             "SELECT chain, tx || ?, maker, ?, side, symbol, usd, amount, price, ts, source FROM sm_trades WHERE token=?",
+                             (str(i), addr(0xB0 + i), self.token))
+        sm.db(more)
+        out = sm.overview({"chain": "bsc", "window": 3600, "minUsd": 50, "limit": 1}, None)
+        self.assertEqual((len(out["signals"]), out["total"]), (1, 4))
+
+    def test_each_chain_has_its_own_price_slots(self):
+        now = int(time.time())
+
+        def fill(conn):
+            for chain, count in (("bsc", 10), ("xlayer", 300)):
+                for i in range(count):
+                    conn.execute("INSERT INTO sm_trades (chain, tx, maker, token, side, usd, amount, price, ts) VALUES (?, ?, ?, ?, 'buy', 100, 1, 1, ?)",
+                                 (chain, f"p{i}", addr(9), addr(0x1000 + i), now - i))
+        sm.db(fill)
+        with mock.patch.dict(sm._signal_seen, clear=True):
+            sm.note_signals([{"chain": "xlayer", "ca": addr(0x1000 + 299)}])
+            hot = sm.db(lambda conn: sm.hot_tokens(conn, now - 3600))
+        self.assertEqual((len(hot["bsc"]), len(hot["xlayer"])), (10, sm.PRICE_SLOTS["xlayer"]))
+        self.assertEqual(hot["xlayer"][0], addr(0x1000 + 299))
+
+    def test_prune_in_batches_moves_everything(self):
+        now = int(time.time())
+
+        def fill(conn):
+            conn.execute("DELETE FROM sm_trades_archive")
+            for i in range(25):
+                conn.execute("INSERT INTO sm_trades (chain, tx, maker, token, side, usd, amount, price, ts) VALUES ('bsc', ?, ?, ?, 'buy', 100, 1, 1, ?)",
+                             (f"o{i}", addr(9), self.token, now - sm.KEEP_SECONDS - 60 - i if i < 20 else now))
+        sm.db(fill)
+        with mock.patch.object(sm, "PRUNE_BATCH", 7):
+            sm.prune()
+        count = lambda table: sm.db(lambda conn: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])  # noqa: E731
+        self.assertEqual((count("sm_trades"), count("sm_trades_archive")), (5, 20))
+
+    def test_reads_do_not_wait_for_the_write_lock(self):
+        with wl.LOCK:
+            self.assertEqual(sm.db_read(lambda conn: conn.execute("SELECT COUNT(*) FROM sm_tokens").fetchone()[0]), 1)
+
+
+class GeckoTerminalTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("wallet_server", ROOT / "wallet-server.py")
+        cls.ws = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.ws)
+
+    def ask(self, *replies):
+        self.ws._gecko_cache.clear()
+        with mock.patch.object(self.ws, "request_json", side_effect=list(replies)) as req, mock.patch.object(self.ws.time, "sleep"):
+            try:
+                return self.ws.dexscreener_pairs("X Layer", addr(7)), req.call_count
+            except RuntimeError as exc:
+                return str(exc), req.call_count
+
+    def test_rate_limit_is_retried(self):
+        limited = RuntimeError("HTTP 429")
+        out, calls = self.ask(limited, limited, {"data": []})
+        self.assertEqual((out["pairs"], calls), ([], 3))
+
+    def test_rate_limit_is_not_reported_as_no_pool(self):
+        out, calls = self.ask(*[RuntimeError("HTTP 429")] * 4)
+        self.assertIn("限流", out)
+        self.assertEqual(calls, 4)
 
 
 if __name__ == "__main__":
