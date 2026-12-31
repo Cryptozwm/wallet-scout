@@ -37,18 +37,20 @@ ZERO = "0x" + "0" * 40
 EVM_RPCS = {"BSC": ("https://rpc-bsc.48.club", "https://bsc-dataseed.bnbchain.org", "https://bsc-mainnet.public.blastapi.io",
                     "https://bsc-rpc.publicnode.com"),
             "Robinhood": ("https://rpc.mainnet.chain.robinhood.com", "https://robinhood-rpc.publicnode.com"),
-            "Elysium": ("https://rpc.elysium.kinetiq.xyz",)}
+            "Elysium": ("https://rpc.elysium.kinetiq.xyz",),
+            "X Layer": ("https://xlayer-rpc.publicnode.com", "https://rpc.xlayer.tech")}
 EVM_LOG_RPCS = {"BSC": ("https://rpc-bsc.48.club", "https://bsc-mainnet.public.blastapi.io"),
-                "Robinhood": EVM_RPCS["Robinhood"], "Elysium": EVM_RPCS["Elysium"]}
+                "Robinhood": EVM_RPCS["Robinhood"], "Elysium": EVM_RPCS["Elysium"],
+                "X Layer": ("https://xlayer-rpc.publicnode.com",)}
 EVM_LOG_DAYS = 6
 SOL_TX_RPC = "https://api.mainnet-beta.solana.com"
 SOL_FAST_RPC = "https://solana-rpc.publicnode.com"
 SOL_SIG_RPC = (SOL_TX_RPC,)
-CHAINS = ("BSC", "Solana", "Robinhood", "Elysium")
+CHAINS = ("BSC", "Solana", "Elysium", "Robinhood")
 RULE = (f"找上游：挑他近 {LOOKBACK_DAYS} 天已实现赚 ≥${WIN_USD:,.0f} 而且至少翻倍的币（最多 {MAX_WINS} 颗，Solana {SOL_MAX_WINS} 颗），"
         f"加上最近亏钱的币（最多 {MAX_LOSSES} 颗，Solana {SOL_MAX_LOSSES} 颗）当对照；"
         f"每颗币用公开节点抓他第一次买之前 {LEAD_MIN} 秒～{LEAD_MAX // 60} 分钟的买家（Solana 每颗最多读离他最近的 {SOL_MAX_TX} 笔交易、"
-        f"BSC／Robinhood {EVM_MAX_TX} 笔；交易太多的币链上只看得到他买之前一小段，再用 GMGN 这颗币赚最多的前 {TOP_LIMIT} 名补，看他们第一次持有的时间；"
+        f"BSC、Elysium 这些 EVM 链 {EVM_MAX_TX} 笔；交易太多的币链上只看得到他买之前一小段，再用 GMGN 这颗币赚最多的前 {TOP_LIMIT} 名补，看他们第一次持有的时间；"
         f"BSC 免费节点的转帐日志只留约 {EVM_LOG_DAYS} 天，更早买的币只看这前 {TOP_LIMIT} 名）。"
         f"在 ≥{MIN_HITS} 颗赚钱的币都比他早买的地址才列出来。"
         "可信度：高＝≥3 颗赚钱的币先买、亏钱的币一颗都没先买；中＝先买赚钱币的比例比亏钱币高；低＝亏钱的币也常先买（什么都早买的人）。"
@@ -664,7 +666,7 @@ def _finish(scan_id: int, status: str, result: dict[str, Any]) -> None:
 def start(payload: dict[str, Any], runner: Callable[[Callable[[], None]], None] | None = None) -> dict[str, Any]:
     chain = wl.lib_chain(payload.get("chain"))
     if chain not in CHAINS:
-        raise ValueError("找上游只支持 BSC、Solana、Robinhood、Elysium")
+        raise ValueError("找上游只支持 BSC、Solana、Elysium、Robinhood（X Layer 要等 GMGN 官方工具开放持仓）")
     address = wl.norm(chain, payload.get("address"))
     if not wl.ADDRESS_RE[chain].match(address):
         raise ValueError(f"不是 {chain} 的钱包地址")

@@ -4,11 +4,11 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const KIND = { token: "代币合约", wallet: "钱包", eip7702: "EIP-7702 委派钱包", contract: "其他合约", program: "Solana 程序", empty: "空地址" };
   const KIND_NOTE = { eip7702: "帐户仍是私人钱包，只是委派给合约运行", contract: "不是代币，也不是一般钱包", program: "Solana 程序帐户，没有可分析的持仓", empty: "链上没有活动纪录" };
-  const NATIVE = { BSC: "BNB", ETH: "ETH", Base: "ETH", Robinhood: "ETH", Elysium: "HYPE", Solana: "SOL" };
-  const GMGN_SLUG = { BSC: "bsc", ETH: "eth", Base: "base", Robinhood: "robinhood", Elysium: "elysium", Solana: "sol" };
+  const NATIVE = { BSC: "BNB", ETH: "ETH", Base: "ETH", "X Layer": "OKB", Robinhood: "ETH", Elysium: "HYPE", Solana: "SOL" };
+  const GMGN_SLUG = { BSC: "bsc", ETH: "eth", Base: "base", "X Layer": "xlayer", Robinhood: "robinhood", Elysium: "elysium", Solana: "sol" };
   const DEX_SLUG = { BSC: "bsc", ETH: "ethereum", Base: "base", Elysium: "elysium", Solana: "solana" };
-  const EVM_LIB = ["BSC", "Robinhood", "Elysium"];
-  const EXPLORER = { BSC: "https://bscscan.com/address/", ETH: "https://etherscan.io/address/", Base: "https://basescan.org/address/", Solana: "https://solscan.io/account/" };
+  const EVM_LIB = ["BSC", "X Layer", "Elysium", "Robinhood"];
+  const EXPLORER = { BSC: "https://bscscan.com/address/", ETH: "https://etherscan.io/address/", Base: "https://basescan.org/address/", "X Layer": "https://web3.okx.com/explorer/x-layer/address/", Solana: "https://solscan.io/account/" };
   const RECENT_KEY = "wallet-investigator-recent";
   const timing = (window.__analyzeTimings = {});
   let t0 = 0;
@@ -118,9 +118,10 @@
     if (gmgnSlug && q.kind === "token") links.push(`<a class="btn btn-sm btn-ghost" href="https://gmgn.ai/${gmgnSlug}/token/${encodeURIComponent(q.address)}" target="_blank" rel="noopener">GMGN</a>`);
     if (gmgnSlug && ["wallet", "eip7702"].includes(q.kind)) links.push(`<a class="btn btn-sm btn-ghost" href="https://gmgn.ai/${gmgnSlug}/address/${encodeURIComponent(q.address)}" target="_blank" rel="noopener">GMGN</a>`);
     if (DEX_SLUG[q.chain] && q.kind === "token") links.push(`<a class="btn btn-sm btn-ghost" href="https://dexscreener.com/${DEX_SLUG[q.chain]}/${encodeURIComponent(q.address)}" target="_blank" rel="noopener">DexScreener</a>`);
+    if (q.chain === "X Layer" && q.kind === "token") links.push(`<a class="btn btn-sm btn-ghost" href="https://www.geckoterminal.com/x-layer/tokens/${encodeURIComponent(q.address)}" target="_blank" rel="noopener">GeckoTerminal</a>`);
     if (EXPLORER[q.chain]) links.push(`<a class="btn btn-sm btn-ghost" href="${EXPLORER[q.chain]}${encodeURIComponent(q.address)}" target="_blank" rel="noopener">浏览器</a>`);
     if (["wallet", "eip7702"].includes(q.kind) && walletChainTag(q)) links.unshift(`<button type="button" class="btn btn-sm" data-wallet-edit="${esc(q.address)}" data-chain="${esc(walletChainTag(q))}">✎ 改标签／备注</button>`);
-    if (["wallet", "eip7702"].includes(q.kind) && ["BSC", "Solana", "Robinhood", "Elysium"].includes(walletChainTag(q))) links.splice(1, 0, `<button type="button" class="btn btn-sm btn-primary" data-upstream="${esc(q.address)}" data-chain="${esc(walletChainTag(q))}" title="找总是比他早一点买的地址">找上游</button>`);
+    if (["wallet", "eip7702"].includes(q.kind) && ["BSC", "Solana", "Elysium", "Robinhood"].includes(walletChainTag(q))) links.splice(1, 0, `<button type="button" class="btn btn-sm btn-primary" data-upstream="${esc(q.address)}" data-chain="${esc(walletChainTag(q))}" title="找总是比他早一点买的地址">找上游</button>`);
     $("quick-links").innerHTML = links.join("");
     return { title: q.kind === "token" || g.type === "wallet" ? title : "" };
   }

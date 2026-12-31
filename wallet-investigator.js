@@ -91,6 +91,40 @@ const CHAINS = {
     stableDecimals: { "0xb47c4c8f73f009cc0c0d3f92b388d13e293f0b65": 6 },
     nativeContracts: ["0x0000000000000000000000000000000000000000", "0xba876237b0f021a6c6d852d6c26e107997cc5e81"],
   },
+  "X Layer": {
+    dexId: "x-layer",
+    marketSource: "GeckoTerminal",
+    llamaId: "xlayer",
+    chainId: "196",
+    native: "OKB",
+    binanceId: null,
+    explorerName: "OKX Explorer",
+    explorerUrl: "https://web3.okx.com/explorer/x-layer",
+    rpc: "https://xlayer-rpc.publicnode.com",
+    rpcs: ["https://xlayer-rpc.publicnode.com", "https://rpc.xlayer.tech"],
+    stableContracts: [
+      "0x1e4a5963abfd975d8c9021ce480b42188849d41d",
+      "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+      "0x74b7f16337b8972027f6196a17a631ac6de26d22",
+      "0xb6ceceab302e2e4948951ee7843fc24e92933061",
+      "0x4ae46a509f6b1d9056937ba4500cb143933d2dc8",
+    ],
+    stableSymbols: {
+      "0x1e4a5963abfd975d8c9021ce480b42188849d41d": "USDT",
+      "0x779ded0c9e1022225f8e0630b35a9b54be713736": "USDT0",
+      "0x74b7f16337b8972027f6196a17a631ac6de26d22": "USDC",
+      "0xb6ceceab302e2e4948951ee7843fc24e92933061": "USDC",
+      "0x4ae46a509f6b1d9056937ba4500cb143933d2dc8": "USDG",
+    },
+    stableDecimals: {
+      "0x1e4a5963abfd975d8c9021ce480b42188849d41d": 6,
+      "0x779ded0c9e1022225f8e0630b35a9b54be713736": 6,
+      "0x74b7f16337b8972027f6196a17a631ac6de26d22": 6,
+      "0xb6ceceab302e2e4948951ee7843fc24e92933061": 6,
+      "0x4ae46a509f6b1d9056937ba4500cb143933d2dc8": 6,
+    },
+    nativeContracts: ["0x0000000000000000000000000000000000000000", "0xe538905cf8410324e03a5a23c1c177a474d59b2b"],
+  },
   Solana: {
     dexId: "solana",
     native: "SOL",
@@ -112,14 +146,16 @@ const CHAINS = {
 
 const KNOWN_LABELS = {};
 
-const STABLE_SYMBOLS = new Set(["USDT", "USDC", "USD1", "FDUSD", "USDE", "DAI", "USDG"]);
-const NATIVE_SYMBOLS = new Set(["ETH", "WETH", "BNB", "WBNB", "SOL", "WSOL", "HYPE", "WHYPE"]);
+const STABLE_SYMBOLS = new Set(["USDT", "USDT0", "USD₮0", "USDC", "USD1", "FDUSD", "USDE", "DAI", "USDG"]);
+const NATIVE_SYMBOLS = new Set(["ETH", "WETH", "BNB", "WBNB", "SOL", "WSOL", "HYPE", "WHYPE", "OKB", "WOKB"]);
+const NO_EXPLORER = ["Robinhood", "X Layer", "Elysium"];
 const GMGN_CHAIN_IDS = {
   ETH: "eth",
   BSC: "bsc",
   Base: "base",
   Arbitrum: "arc",
   Solana: "sol",
+  "X Layer": "xlayer",
   Robinhood: "robinhood",
   Elysium: "elysium",
 };
@@ -745,7 +781,10 @@ async function fetchEvmWalletTransfers(address, chain, assetMode = "all", endBlo
   return rows;
 }
 
-const RPC_BATCH_LIMITS = { "https://rpc.elysium.kinetiq.xyz": { size: 10, gap: 1000, single: 200 } };
+const RPC_BATCH_LIMITS = {
+  "https://rpc.elysium.kinetiq.xyz": { size: 10, gap: 1000, single: 200 },
+  "https://rpc.xlayer.tech": { size: 10, gap: 300, single: 150 },
+};
 
 async function rpcRequest(url, method, params) {
   const previous = rpcQueues.get(url) || Promise.resolve();
@@ -1006,7 +1045,7 @@ async function scanEvmEarlyBuyersRpc(market, contract, windowMinutes, onStatus) 
 
 async function fetchDexPairs(contract, requestedChain) {
   const chainNames = requestedChain === "Auto"
-    ? (isSolanaAddress(contract) ? ["Solana"] : ["ETH", "BSC", "Base", "Arbitrum", "Elysium"])
+    ? (isSolanaAddress(contract) ? ["Solana"] : ["ETH", "BSC", "Base", "Arbitrum", "X Layer", "Elysium"])
     : [requestedChain];
   if (chainNames.includes("Robinhood")) throw new Error("Robinhood Chain 尚无可验证的 DexScreener 代币池来源，不能产生侦查结果。");
   const results = await Promise.allSettled(chainNames.map(async (chain) => {
@@ -1023,15 +1062,16 @@ async function fetchDexPairs(contract, requestedChain) {
   const pairs = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
   const normalized = normalizeAddress(contract);
   const exact = pairs.filter((pair) => [pair.baseToken?.address, pair.quoteToken?.address].map(normalizeAddress).includes(normalized));
-  if (!exact.length) throw new Error("DexScreener 找不到此完整 CA 的有效交易池；请确认地址与链。");
+  const sourceName = CHAINS[requestedChain]?.marketSource || "DexScreener";
+  if (!exact.length) throw new Error(`${sourceName} 找不到此完整 CA 的有效交易池；请确认地址与链。`);
   const timedPairs = exact.filter((pair) => Number.isFinite(Number(pair.pairCreatedAt)) && Number(pair.pairCreatedAt) > 0);
-  if (!timedPairs.length) throw new Error("DexScreener 找到交易池，但没有可验证的创建时间，因此不能排序开盘首买。");
+  if (!timedPairs.length) throw new Error(`${sourceName} 找到交易池，但没有可验证的创建时间，因此不能排序开盘首买。`);
   timedPairs.sort((a, b) => Number(b.liquidity?.usd || 0) - Number(a.liquidity?.usd || 0));
   return timedPairs[0];
 }
 
 async function detectEvmContractChain(contract) {
-  const candidates = ["BSC", "ETH", "Base", "Arbitrum", "Elysium"];
+  const candidates = ["BSC", "ETH", "Base", "Arbitrum", "X Layer", "Elysium"];
   const probes = await Promise.allSettled(candidates.map(async (chain) => {
     const code = await rpcRequest(CHAINS[chain].rpc, "eth_getCode", [contract, "latest"]);
     return code && code !== "0x" ? chain : "";
@@ -2032,7 +2072,7 @@ async function runCaScan(event) {
     try {
       market = await fetchDexPairs(contract, requestedChain);
       chain = market.detectedChain;
-      market.source = "DexScreener";
+      market.source = CHAINS[market.detectedChain]?.marketSource || "DexScreener";
       gmgnPromise = fetchLocalGmgn("token", chain, contract)
         .then((response) => normalizeGmgnTokenResult(response, chain))
         .catch((error) => ({ response: { ok: false, status: "failed", errors: { proxy: error.message } }, info: {}, security: {}, wallets: [], error: error.message }));
@@ -2324,7 +2364,7 @@ function exportCaReport() {
     ["交易池", report.market?.pairAddress || ""],
     ["开盘时间", formatLocalTime(Number(report.market?.pairCreatedAt))],
     ["查找状态", queryStatusText(report.status)],
-    ["数据源", report.status === "complete" ? `DexScreener / ${report.early.provider} / Binance Web3 / GMGN 本机唯读代理` : "DexScreener"],
+    ["数据源", report.status === "complete" ? `${report.market?.source || "DexScreener"} / ${report.early.provider} / Binance Web3 / GMGN 本机唯读代理` : "DexScreener"],
     ["GMGN 状态", queryStatusText(report.gmgn?.response?.status)],
     ["GMGN 部分错误", Object.entries(report.gmgn?.response?.errors || {}).map(([key, value]) => `${key}: ${value}`).join(" | ")],
     ["查找限制", report.early?.truncated ? "达 API/RPC 安全上限，可能不完整" : "未达程序安全上限"],
@@ -2920,9 +2960,9 @@ async function runSourceTrace(event) {
       hitLimit: false,
       maxNodes: 30,
       errors: [],
-      provider: ["Robinhood", "Elysium"].includes(chain) ? `未查找（${chain} Explorer 未接入）` : "未查找（缺 Explorer Key）",
+      provider: NO_EXPLORER.includes(chain) ? `未查找（${chain} Explorer 未接入）` : "未查找（缺 Explorer Key）",
     };
-    const graphPromiseBase = ["Robinhood", "Elysium"].includes(chain) || (chain !== "Solana" && !explorerKey())
+    const graphPromiseBase = NO_EXPLORER.includes(chain) || (chain !== "Solana" && !explorerKey())
       ? Promise.resolve(emptyGraph)
       : chain === "Solana"
         ? traceSolanaGraph(address, direction, assetMode, (message) => setStatus("trace-status", message))
@@ -3736,11 +3776,11 @@ async function openLibraryWallet(chain, address) {
   }
 }
 
-const WALLET_LIB_CHAINS = { evm: ["BSC", "Robinhood", "Elysium"], sol: ["Solana"] };
+const WALLET_LIB_CHAINS = { evm: ["BSC", "X Layer", "Elysium", "Robinhood"], sol: ["Solana"] };
 function libChainName(chain) {
   const c = String(chain || "").trim().toLowerCase();
   return c.startsWith("bsc") || c === "bnb" ? "BSC" : c.startsWith("sol") ? "Solana" : c.startsWith("robin") || c === "rh" ? "Robinhood"
-    : c.startsWith("elys") ? "Elysium" : "";
+    : c.startsWith("elys") ? "Elysium" : /^x[ -]?layer/.test(c) ? "X Layer" : "";
 }
 function linkReviewsHtml(reviews) {
   if (!reviews?.length) return "";
@@ -3748,7 +3788,7 @@ function linkReviewsHtml(reviews) {
 }
 function sameWalletHtml(same) {
   if (!same?.length) return "";
-  return `<p class="muted">同一个地址也在 ${same.map((s) => `${escapeHtml(s.chain)}（出现在 ${s.appearances} 个 CA）`).join("、")}；BSC 和 Robinhood 是同一个钱包，你的标签和备注两边共用。</p>`;
+  return `<p class="muted">同一个地址也在 ${same.map((s) => `${escapeHtml(s.chain)}（出现在 ${s.appearances} 个 CA）`).join("、")}；同一个 0x 地址在每条 EVM 链都是同一个钱包，你的标签和备注共用。</p>`;
 }
 let walletEditorSeq = 0;
 async function openWalletEditor(address, chain) {
@@ -3787,8 +3827,8 @@ async function openWalletEditor(address, chain) {
     const labelsHtml = found.length > 1
       ? found.map((d) => `<p class="muted">${escapeHtml(d.wallet.chain)} 的标签</p>${libraryCardHtml(d.wallet.card)}${libraryLabelGroupsHtml(d.wallet.labels, d.wallet.manualLabels)}`).join("")
       : w ? libraryCardHtml(w.card) + libraryLabelGroupsHtml(w.labels, w.manualLabels) : "";
-    body.innerHTML = `<div class="d-addr"><span class="chain-tag">${escapeHtml(evm ? "BSC／Robinhood／Elysium" : current)}</span>${plainAddressCell(key)}</div>
-      <p class="muted">${failed ? `读取钱包库失败：${escapeHtml(failed)}` : w ? `钱包库：${where}。` : "钱包库还没有这个地址，保存后会添加一笔（只存你的标签和备注）。"}${evm ? " BSC 和 Robinhood 是同一个地址，标签和备注两边共用。" : ""}</p>
+    body.innerHTML = `<div class="d-addr"><span class="chain-tag">${escapeHtml(evm ? "BSC／X Layer／Elysium" : current)}</span>${plainAddressCell(key)}</div>
+      <p class="muted">${failed ? `读取钱包库失败：${escapeHtml(failed)}` : w ? `钱包库：${where}。` : "钱包库还没有这个地址，保存后会添加一笔（只存你的标签和备注）。"}${evm ? " 同一个 0x 地址在每条 EVM 链共用标签和备注。" : ""}</p>
       ${own ? `<p>你的私人标签：<strong>${escapeHtml(own.label)}</strong>${own.group && own.group !== own.label ? `（群组 ${escapeHtml(own.group)}）` : ""}</p>` : ""}
       ${labelsHtml}
       ${linkReviewsHtml(reviews)}
@@ -3889,7 +3929,7 @@ document.addEventListener("click", async (event) => {
   const address = el.dataset.walletStar;
   const key = starKey(address);
   const next = walletStars.state.get(key) === 1 ? 0 : 1;
-  const chain = !/^0x/i.test(address) ? "sol" : ({ Robinhood: "robinhood", Elysium: "elysium" })[walletEditChain(el, address)] || "bsc";
+  const chain = !/^0x/i.test(address) ? "sol" : ({ "X Layer": "xlayer", Robinhood: "robinhood", Elysium: "elysium" })[walletEditChain(el, address)] || "bsc";
   el.disabled = true;
   try {
     await libraryPost("/api/smart/watch", { chain, address: key, watch: next });

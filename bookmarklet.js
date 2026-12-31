@@ -131,11 +131,11 @@ function fomoGrab(want) {
       if (!panel) return;
       const on = tabs.find((b) => b.getAttribute("aria-selected") === "true" || b.dataset.state === "active" || b.classList.contains("bg-bg-tertiary-solid"));
       const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-      const chainOf = { bnb: "bsc", solana: "sol", robinhood: "robinhood" };
+      const chainOf = { bnb: "bsc", solana: "sol" };
       const seen = new Map();
       const grab = () => {
         for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|robinhood)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
           if (!m) continue;
           const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
           if (seen.has(m[1] + ca)) continue;
@@ -158,7 +158,7 @@ function fomoGrab(want) {
       const tab = on ? on.textContent.trim() : "";
       const n = (c) => tokens.filter((x) => x.chain === c).length;
       out.hot = { kind: "fomo-hot", v: 2, at: Date.now(), tab, tokens: tokens.map((x) => ({ chain: x.chain, ca: x.ca, symbol: x.symbol })) };
-      notes.push("FOMO「" + (tab || "代币清单") + "」" + tokens.length + " 颗（BSC " + n("bsc") + "、SOL " + n("sol") + "、RH " + n("robinhood") + "）→ 回挖掘页粘贴");
+      notes.push("FOMO「" + (tab || "代币清单") + "」" + tokens.length + " 颗（BSC " + n("bsc") + "、SOL " + n("sol") + "）→ 回挖掘页粘贴");
       if (want === "hot") await hotHolders(tokens);
     };
     const boardGrab = async () => {

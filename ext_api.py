@@ -20,17 +20,18 @@ HOLDERS_FAIL_TTL = 30
 HOLDERS_MIN_REFRESH = 60
 MAX_ADDRESSES = 400
 SIGNAL_HOURS = 6
-EVM_SM = ("bsc", "robinhood", "elysium")
+EVM_SM = ("bsc", "xlayer", "elysium")
 
 CHAINS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    "bsc": ("bsc", "bsc", ("BSC", "Robinhood", "Elysium")),
-    "robinhood": ("robinhood", "robinhood", ("Robinhood", "BSC", "Elysium")),
-    "elysium": ("elysium", "elysium", ("Elysium", "BSC", "Robinhood")),
+    "bsc": ("bsc", "bsc", ("BSC", "X Layer", "Elysium", "Robinhood")),
+    "xlayer": ("xlayer", "xlayer", ("X Layer", "BSC", "Elysium", "Robinhood")),
+    "robinhood": ("robinhood", "", ("Robinhood", "BSC", "X Layer", "Elysium")),
+    "elysium": ("elysium", "elysium", ("Elysium", "BSC", "X Layer", "Robinhood")),
     "sol": ("sol", "sol", ("Solana",)),
-    "base": ("base", "", ("Base", "BSC", "Robinhood", "Elysium")),
-    "eth": ("eth", "", ("ETH", "BSC", "Robinhood", "Elysium")),
+    "base": ("base", "", ("Base", "BSC", "X Layer", "Elysium", "Robinhood")),
+    "eth": ("eth", "", ("ETH", "BSC", "X Layer", "Elysium", "Robinhood")),
 }
-ALIASES = {"bnb": "bsc", "bsc": "bsc", "rh": "robinhood", "robinhood": "robinhood", "elysium": "elysium", "sol": "sol", "solana": "sol",
+ALIASES = {"bnb": "bsc", "bsc": "bsc", "rh": "robinhood", "robinhood": "robinhood", "elysium": "elysium", "xlayer": "xlayer", "x-layer": "xlayer", "sol": "sol", "solana": "sol",
            "base": "base", "eth": "eth", "ethereum": "eth"}
 STRENGTH_RANK = {"weak": 1, "medium": 2, "strong": 3}
 AVOID_KINDS = {"bundle", "bad", "bot"}
@@ -44,7 +45,7 @@ _holder_locks: dict[str, threading.Lock] = {}
 def _spec(chain: Any) -> tuple[str, tuple[str, str, tuple[str, ...]]]:
     key = ALIASES.get(str(chain or "").strip().lower())
     if not key:
-        raise ValueError("不支持这条链（支持 BSC、SOL、Robinhood、Elysium、Base、ETH）")
+        raise ValueError("不支持这条链（支持 BSC、SOL、X Layer、Elysium、Base、ETH）")
     return key, CHAINS[key]
 
 
@@ -650,7 +651,7 @@ def tag(payload: dict[str, Any]) -> dict[str, Any]:
     if not label or any(ord(ch) < 32 for ch in label):
         raise ValueError("标签是空的")
     on = payload.get("on") is not False
-    chain = "Solana" if not address.startswith("0x") else {"robinhood": "Robinhood", "elysium": "Elysium"}.get(key, "BSC")
+    chain = "Solana" if not address.startswith("0x") else {"xlayer": "X Layer", "robinhood": "Robinhood", "elysium": "Elysium"}.get(key, "BSC")
     now = int(time.time())
     created = False
     with wl.LOCK:

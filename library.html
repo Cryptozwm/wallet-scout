@@ -31,7 +31,7 @@
     <main class="page" id="library-root">
       <form class="lib-toolbar" id="library-search">
         <label class="field grow">搜索<input id="library-q" type="search" autocomplete="off" placeholder="地址、名称、X、CA、代币或备注"></label>
-        <label class="field">链<select id="library-chain"><option value="">全部</option><option>Solana</option><option>BSC</option><option>ETH</option><option>Base</option><option>Arbitrum</option><option>Elysium</option><option>Robinhood</option></select></label>
+        <label class="field">链<select id="library-chain"><option value="">全部</option><option>Solana</option><option>BSC</option><option>ETH</option><option>Base</option><option>Arbitrum</option><option>X Layer</option><option>Elysium</option><option value="Robinhood">Robinhood（已禁用）</option></select></label>
         <label class="field">标签<select id="library-label"><option value="">全部</option></select></label>
         <label class="field">排序<select id="library-sort"><option value="">出现 CA 数多→少</option><option value="pnl">累计盈利高→低</option><option value="pnl-asc">累计盈利低→高</option><option value="grade">实力高→低</option><option value="recent">最近加入</option></select></label>
         <button class="btn btn-primary" type="submit">搜索</button>
@@ -186,9 +186,9 @@
         <div class="seg" id="cleanup-scope" role="group" aria-label="链">
           <button type="button" data-scope="" aria-pressed="true">全部</button>
           <button type="button" data-scope="Solana" aria-pressed="false">Solana</button>
-          <button type="button" data-scope="EVM" aria-pressed="false">BSC／Robinhood／Elysium</button>
+          <button type="button" data-scope="EVM" aria-pressed="false">0x 地址（EVM）</button>
         </div>
-        <p class="sheet-note">同一个 0x 地址在 BSC、Robinhood、Elysium 是同一个钱包，要删就几条链一起删。</p>
+        <p class="sheet-note">同一个 0x 地址在 BSC、X Layer、Elysium、Robinhood 是同一个钱包，要删就几条链一起删。</p>
       </div>
       <div class="sheet-group">
         <h3>另外</h3>
@@ -209,8 +209,8 @@
 
   <script src="./jszip.min.js?v=3.10.1"></script>
   <script src="./shell.js?v=20261111-card"></script>
-  <script src="./wallet-investigator.js?v=20261225-health"></script>
-  <script src="./bookmarklet.js?v=20261112-fboard"></script>
-  <script src="./library-page.js?v=20261225-health"></script>
+  <script src="./wallet-investigator.js?v=20261231-xlayer"></script>
+  <script src="./bookmarklet.js?v=20261231-xlayer"></script>
+  <script src="./library-page.js?v=20261231-xlayer"></script>
 </body>
 </html>

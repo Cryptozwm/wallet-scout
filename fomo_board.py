@@ -17,8 +17,8 @@ from oss_config import DATA_DIR
 
 PATHS = {"/api/fomo/board-import", "/api/fomo/board-status"}
 SOL_NID = 1399811149
-EVM_NID = {56: "bsc", 4663: "robinhood"}
-EVM_LIB = {"bsc": "BSC", "robinhood": "Robinhood"}
+EVM_NID = {56: "bsc"}
+EVM_LIB = {"bsc": "BSC"}
 EVM_ADDR = re.compile(r"0x[0-9a-fA-F]{40}")
 EVM_TOL = 1.0
 EVM_MIN = 1000.0
@@ -269,7 +269,7 @@ def _gmgn_holders(chain: str, ca: str) -> list[dict[str, Any]]:
 
     t = smart_money.tracker()
     if t is None:
-        raise RuntimeError("聪明钱收集没开（GMGN 限流器不在），BSC／RH 先不绑")
+        raise RuntimeError("聪明钱收集没开（GMGN 限流器不在），BSC 先不绑")
     data = t.gmgn.call("/v1/market/token_top_holders", {"chain": chain, "address": ca, "limit": 100, "order_by": "amount_percentage", "direction": "desc"},
                        5, stop=t.stop)
     rows = (data.get("list") if isinstance(data, dict) else data) or []
@@ -299,7 +299,7 @@ def _known_evm_handles() -> set[str]:
     with wallet_library.LOCK:
         conn = wallet_library.connect()
         try:
-            return {str(r[0]).lower() for r in conn.execute("SELECT handle FROM platform_names WHERE platform='FOMO' AND chain IN ('BSC','Robinhood','Elysium')")}
+            return {str(r[0]).lower() for r in conn.execute("SELECT handle FROM platform_names WHERE platform='FOMO' AND chain IN ('BSC','X Layer','Elysium','Robinhood')")}
         finally:
             conn.close()
 

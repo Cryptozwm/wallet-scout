@@ -59,6 +59,31 @@ class ConfigTest(unittest.TestCase):
         self.assertAlmostEqual(sum(example["SCORE_WEIGHTS"].values()), 1.0)
 
 
+class XLayerTest(unittest.TestCase):
+    def test_chain_is_supported(self):
+        self.assertIn("xlayer", sm.CHAINS)
+        self.assertNotIn("robinhood", sm.CHAINS)
+        self.assertTrue(sm.fits_chain("xlayer", addr(1)))
+        self.assertEqual(sm.LIB_CHAIN["xlayer"], "X Layer")
+
+    def test_stables_and_wrapped_stocks_are_not_memes(self):
+        self.assertTrue(sm.non_meme("xlayer", "0x1e4a5963abfd975d8c9021ce480b42188849d41d", "USDT"))
+        self.assertTrue(sm.non_meme("xlayer", addr(2), "wNVDAx"))
+        self.assertFalse(sm.non_meme("xlayer", addr(3), "wojak"))
+
+    def test_retired_chain_keeps_its_data(self):
+        def work(conn):
+            conn.execute("DELETE FROM sm_wallets")
+            conn.execute("INSERT INTO sm_wallets (chain, address, watch) VALUES ('robinhood', ?, 1)", (addr(4),))
+            conn.execute("INSERT INTO sm_trades (chain, tx, maker, token, side, symbol, usd, amount, price, ts, source) "
+                         "VALUES ('robinhood', 'rt', ?, ?, 'buy', 'T', 100, 1, 1, ?, 'test')", (addr(4), addr(5), int(time.time())))
+            sm._retire_robinhood(conn)
+            one = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
+            return (one("SELECT COUNT(*) FROM sm_wallets WHERE chain='robinhood'"), one("SELECT COUNT(*) FROM sm_wallets_retired WHERE chain='robinhood'"),
+                    one("SELECT COUNT(*) FROM sm_trades WHERE chain='robinhood'"), one("SELECT COUNT(*) FROM sm_trades_archive WHERE chain='robinhood'"))
+        self.assertEqual(sm.db(work), (0, 1, 0, 1))
+
+
 class ScoreTest(unittest.TestCase):
     def test_grades_follow_floors(self):
         self.assertEqual(sm.grade_of(95), "S")

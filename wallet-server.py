@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -38,7 +39,8 @@ NODE_EXECUTABLE = Path(os.environ.get("NODE_EXECUTABLE") or shutil.which("node")
 NODE_DIR = NODE_EXECUTABLE.parent
 PNPM = Path(os.environ.get("PNPM_EXECUTABLE") or shutil.which("pnpm.cmd") or shutil.which("pnpm") or DEFAULT_PNPM)
 NPX = shutil.which("npx.cmd") or shutil.which("npx")
-GMGN_CHAINS = {"sol", "bsc", "base", "eth", "robinhood", "elysium", "arc", "stable"}
+GMGN_CHAINS = {"sol", "bsc", "base", "eth", "robinhood", "elysium", "xlayer", "arc", "stable"}
+CLI_BLOCKED_CHAINS = {"xlayer"}
 EVM_ADDRESS = re.compile(r"^0x[a-fA-F0-9]{40}$")
 SOLANA_ADDRESS = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 CLI_LOCK = threading.Lock()
@@ -78,16 +80,21 @@ EVM_RPC_URLS = {
     "https://arbitrum-one-rpc.publicnode.com",
     "https://arb1.arbitrum.io/rpc",
     "https://rpc.elysium.kinetiq.xyz",
+    "https://xlayer-rpc.publicnode.com",
+    "https://rpc.xlayer.tech",
+    "https://xlayerrpc.okx.com",
 }
 EVM_RPC_METHODS = {"eth_getBlockByNumber", "eth_getLogs", "eth_call", "eth_getCode", "eth_getBalance",
                    "eth_getTransactionCount"}
 DEX_CHAIN_IDS = {"ETH": "ethereum", "BSC": "bsc", "Base": "base", "Arbitrum": "arbitrum", "Solana": "solana", "Elysium": "elysium"}
+GECKO_NETWORKS = {"X Layer": "x-layer"}
 BINANCE_CHAIN_IDS = {"ETH": "1", "BSC": "56", "Base": "8453", "Solana": "CT_501"}
 RELAY_CHAIN_NAMES = {
     1: "ETH",
     10: "Optimism",
     56: "BSC",
     137: "Polygon",
+    196: "X Layer",
     8453: "Base",
     42161: "Arbitrum",
     43114: "Avalanche",
@@ -233,7 +240,46 @@ def parse_cli_json(stdout: str) -> Any:
     raise RuntimeError("GMGN CLI 未回传可解析的 JSON")
 
 
+def _cli_option(command: list[str], name: str) -> str:
+    return command[command.index(name) + 1] if name in command[:-1] else ""
+
+
+OPENAPI_PATHS = {("token", "info"): "/v1/token/info", ("token", "security"): "/v1/token/security",
+                 ("token", "holders"): "/v1/market/token_top_holders", ("token", "traders"): "/v1/market/token_top_traders",
+                 ("portfolio", "stats"): "/v1/user/wallet_stats", ("portfolio", "activity"): "/v1/user/wallet_activity",
+                 ("portfolio", "created-tokens"): "/v1/user/created_tokens"}
+
+
+def gmgn_openapi(command: list[str], max_wait: float | None) -> Any:
+    kind = tuple(command[:2])
+    weight = CLI_WEIGHT.get(kind, 1)
+    chain = _cli_option(command, "--chain")
+    client = smart_money.limiter()
+    if not client.key_provider():
+        client.key_provider = gmgn_api_key
+    if kind == ("portfolio", "profits"):
+        wallets = [command[i + 1] for i, part in enumerate(command[:-1]) if part == "--wallet"]
+        return client.call("/v1/user/wallet_profits", {}, weight, "POST",
+                           {"chain": chain, "period": _cli_option(command, "--period") or "7d", "wallet_addresses": wallets}, max_wait=max_wait)
+    path = OPENAPI_PATHS.get(kind)
+    if not path:
+        raise RuntimeError("X Layer 的这项数据要用 GMGN 官方工具签名才查得到，官方工具还没开放 X Layer")
+    query: dict[str, Any] = {"chain": chain}
+    if kind[0] == "token":
+        query["address"] = _cli_option(command, "--address")
+    else:
+        query["wallet_address"] = _cli_option(command, "--wallet")
+        if kind[1] == "stats":
+            query["period"] = _cli_option(command, "--period") or "7d"
+    for option, name in (("--limit", "limit"), ("--order-by", "order_by"), ("--direction", "direction")):
+        if value := _cli_option(command, option):
+            query[name] = value
+    return client.call(path, query, weight, max_wait=max_wait)
+
+
 def gmgn(command: list[str], api_key: str = "", timeout: int = 75, max_wait: float | None = MANUAL_MAX_WAIT) -> Any:
+    if _cli_option(command, "--chain") in CLI_BLOCKED_CHAINS:
+        return gmgn_openapi(command, max_wait)
     if not PNPM.exists() and not NPX:
         raise RuntimeError("找不到 pnpm 或 npx；请安装 Node.js（自带 npx）或 pnpm，或设置 PNPM_EXECUTABLE")
     smart_money.limiter().reserve(CLI_WEIGHT.get(tuple(command[:2]), 1), max_wait)
@@ -1073,10 +1119,10 @@ DETECT_RPC = {
     "BSC": ["https://bsc-rpc.publicnode.com", "https://bsc.drpc.org"],
     "ETH": ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
     "Base": ["https://base-rpc.publicnode.com", "https://mainnet.base.org"],
-    "Robinhood": ["https://robinhood-rpc.publicnode.com", "https://rpc.mainnet.chain.robinhood.com"],
+    "X Layer": ["https://xlayer-rpc.publicnode.com", "https://rpc.xlayer.tech"],
     "Elysium": ["https://rpc.elysium.kinetiq.xyz"],
 }
-DETECT_GMGN = {"BSC": "bsc", "ETH": "eth", "Base": "base", "Robinhood": "robinhood", "Elysium": "elysium", "Solana": "sol"}
+DETECT_GMGN = {"BSC": "bsc", "ETH": "eth", "Base": "base", "X Layer": "xlayer", "Elysium": "elysium", "Solana": "sol"}
 DISK_CACHE_FILE = CREDENTIAL_DIR / "public-cache.json"
 DISK_CACHE_LOCK = threading.Lock()
 _disk_cache: dict[str, tuple[float, Any]] | None = None
@@ -1167,7 +1213,7 @@ def detect_evm(address: str) -> dict[str, Any]:
         t.start()
     for t in threads:
         t.join(20)
-    order = ["BSC", "ETH", "Base", "Robinhood", "Elysium"]
+    order = ["BSC", "ETH", "Base", "X Layer", "Elysium"]
     contract_chains = [c for c in order if chains.get(c, {}).get("kind") in ("token", "contract")]
     if contract_chains:
         tok = [c for c in contract_chains if chains[c]["kind"] == "token"]
@@ -1189,32 +1235,6 @@ def _deep_find(obj: Any, key: str, depth: int = 0) -> Any:
         if found is not None:
             return found
     return None
-
-
-def detect_rh_fallback(address: str, detection: dict[str, Any], forced: str, api_key: str) -> dict[str, Any]:
-    if detection.get("family") != "EVM" or "Robinhood" not in (detection.get("errors") or {}):
-        return detection
-    chains = detection.get("chains") or {}
-    if forced != "Robinhood" and any(v.get("kind") in ("token", "contract") or v.get("nonce") for v in chains.values()):
-        return detection
-    key = f"gmgn-token-info:robinhood:{address.lower()}"
-    info = cached(key)
-    if not info:
-        try:
-            info = {"data": gmgn(["token", "info", "--chain", "robinhood", "--address", address], api_key=api_key, timeout=40)}
-        except Exception:
-            return detection
-    symbol = _deep_find(info.get("data"), "symbol")
-    if not symbol:
-        return detection
-    put_cache(key, info, 120)
-    try:
-        decimals = int(_deep_find(info.get("data"), "decimals"))
-    except (TypeError, ValueError):
-        decimals = None
-    rh = {"kind": "token", "balance": None, "nonce": None, "codeBytes": None, "delegate": None,
-          "symbol": str(symbol)[:40], "decimals": decimals, "source": "GMGN（RH RPC 查不到，改用 GMGN 代币数据判断）"}
-    return {**detection, "chain": "Robinhood", "kind": "token", "chains": {**chains, "Robinhood": rh}}
 
 
 def detect_solana(address: str) -> dict[str, Any]:
@@ -1269,11 +1289,10 @@ def analyze_quick(payload: Any, credentials: dict[str, str]) -> dict[str, Any]:
     cache_key = f"detect:{address}"
     detection = disk_cache_get(cache_key) if not payload.get("refresh") else None
     cached_detect = bool(detection)
-    if detection and forced == "Robinhood" and "Robinhood" not in detection.get("chains", {}):
+    if detection and detection.get("family") == "EVM" and "X Layer" not in {**(detection.get("chains") or {}), **(detection.get("errors") or {})}:
         detection = None
     if not detection:
         detection = detect_solana(address) if not address.startswith("0x") else detect_evm(address)
-        detection = detect_rh_fallback(address, detection, forced, credentials.get("gmgnApiKey", ""))
         if detection.get("chain"):
             disk_cache_put(cache_key, detection, 86400 if detection["kind"] in ("token", "contract", "program") else 600)
     if forced and forced in detection.get("chains", {}):
@@ -1315,7 +1334,53 @@ def analyze_quick(payload: Any, credentials: dict[str, str]) -> dict[str, Any]:
     return result
 
 
+def gecko_pairs(chain: str, address: str) -> dict[str, Any]:
+    if not is_valid_address("bsc", address):
+        raise ValueError("代币地址格式不正确")
+    address = address.lower()
+    url = f"https://api.geckoterminal.com/api/v2/networks/{GECKO_NETWORKS[chain]}/tokens/{address}/pools?include=base_token,quote_token"
+    try:
+        payload = request_json(url, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    except RuntimeError as exc:
+        if "404" in str(exc):
+            return {"ok": True, "provider": "GeckoTerminal", "pairs": []}
+        raise
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise RuntimeError("GeckoTerminal 回传格式错误")
+    names = {str(t.get("id")): t.get("attributes") or {} for t in payload.get("included") or [] if isinstance(t, dict) and t.get("type") == "token"}
+
+    def side(pool: dict[str, Any], key: str) -> dict[str, str]:
+        ref = str((((pool.get("relationships") or {}).get(key) or {}).get("data") or {}).get("id") or "")
+        info = names.get(ref, {})
+        return {"address": str(info.get("address") or ref.rsplit("_", 1)[-1]).lower(), "symbol": str(info.get("symbol") or ""), "name": str(info.get("name") or "")}
+
+    pairs = []
+    for pool in payload["data"]:
+        at = pool.get("attributes") if isinstance(pool, dict) else None
+        if not isinstance(at, dict):
+            continue
+        base, quote = side(pool, "base_token"), side(pool, "quote_token")
+        if address not in (base["address"], quote["address"]):
+            continue
+        if base["address"] != address:
+            base, quote = quote, base
+        try:
+            created = int(datetime.fromisoformat(str(at.get("pool_created_at")).replace("Z", "+00:00")).timestamp() * 1000)
+        except ValueError:
+            created = None
+        volume = at.get("volume_usd") if isinstance(at.get("volume_usd"), dict) else {}
+        pairs.append({"chainId": GECKO_NETWORKS[chain], "source": "GeckoTerminal",
+                      "dexId": str((((pool.get("relationships") or {}).get("dex") or {}).get("data") or {}).get("id") or ""),
+                      "pairAddress": str(at.get("address") or "").lower(), "pairCreatedAt": created, "baseToken": base, "quoteToken": quote,
+                      "priceUsd": at.get("token_price_usd"), "liquidity": {"usd": _as_float(at.get("reserve_in_usd")) or 0},
+                      "fdv": _as_float(at.get("fdv_usd")), "marketCap": _as_float(at.get("market_cap_usd")) or _as_float(at.get("fdv_usd")),
+                      "volume": {"h24": _as_float(volume.get("h24"))}, "url": f"https://www.geckoterminal.com/{GECKO_NETWORKS[chain]}/pools/{at.get('address')}"})
+    return {"ok": True, "provider": "GeckoTerminal", "pairs": pairs}
+
+
 def dexscreener_pairs(chain: str, address: str) -> dict[str, Any]:
+    if chain in GECKO_NETWORKS:
+        return gecko_pairs(chain, address)
     dex_chain = DEX_CHAIN_IDS.get(chain)
     if not dex_chain:
         raise ValueError("DexScreener 不支持此链")
@@ -1350,17 +1415,27 @@ def binance_positions(chain: str, address: str) -> dict[str, Any]:
     return {"ok": True, "provider": "Binance Web3", "payload": payload}
 
 
+def okb_price() -> list[dict[str, str]]:
+    try:
+        payload = request_json("https://www.okx.com/api/v5/market/ticker?instId=OKB-USDT")
+        last = str(payload["data"][0]["last"])
+        return [{"symbol": "OKBUSDT", "price": last}] if float(last) > 0 else []
+    except (RuntimeError, KeyError, IndexError, TypeError, ValueError):
+        return []
+
+
 def binance_prices() -> dict[str, Any]:
     symbols = json.dumps(["ETHUSDT", "BNBUSDT", "SOLUSDT", "HYPEUSDT"], separators=(",", ":"))
     query = urllib.parse.urlencode({"symbols": symbols})
     payload = request_json(f"https://api.binance.com/api/v3/ticker/price?{query}")
     if not isinstance(payload, list):
         raise RuntimeError("Binance 价格回传格式错误")
-    return {"ok": True, "provider": "Binance Spot", "prices": payload}
+    okb = okb_price()
+    return {"ok": True, "provider": "Binance Spot" + ("＋OKX（OKB）" if okb else ""), "prices": payload + okb}
 
 
 def defillama_block(chain: str, timestamp: Any) -> dict[str, Any]:
-    allowed_chains = {"ethereum", "bsc", "base", "arbitrum"}
+    allowed_chains = {"ethereum", "bsc", "base", "arbitrum", "xlayer"}
     normalized_chain = str(chain or "").lower().strip()
     if normalized_chain not in allowed_chains:
         raise ValueError("DefiLlama 链不在允许清单")
@@ -1768,6 +1843,7 @@ def main() -> None:
             save_credentials({key: None for key in stale})
     except Exception:
         pass
+    ThreadingHTTPServer.request_queue_size = 128
     server = ThreadingHTTPServer(("127.0.0.1", args.port), WalletHandler)
     print(f"Wallet investigator running at http://127.0.0.1:{args.port}")
     server.serve_forever()

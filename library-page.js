@@ -1,7 +1,7 @@
 "use strict";
 
 const PLATFORM_EXPORT_TAG = { FOMO: "FOMO", "pump.fun": "pump" };
-const PLATFORM_EXPORT_CHAINS = ["BSC", "Solana", "Robinhood"];
+const PLATFORM_EXPORT_CHAINS = ["BSC", "Solana"];
 const EXPORT_KINDS = ["follow", "avoid", "platform"];
 const EXPORT_LABEL_SHORT = [
   ["creator", "⚠开发者"], ["bundle_repeat", "⚠反复捆绑"], ["launch_insider", "⚠秒进高倍"], ["dealer", "⚠庄家"], ["bot", "⚠机器人"],
@@ -388,7 +388,7 @@ function fomoBoardStoredText(s, now = Date.now()) {
 
 
 const BULK_SRC = { coin: "库内币加总", pnl30: "GMGN 30 天已实现", gm: "GMGN 历史总盈利", pf: "平台战绩", acct: "pump.fun 帐号" };
-const BULK_CHAIN = { Solana: "SOL", BSC: "BSC", Robinhood: "RH", Elysium: "Elysium" };
+const BULK_CHAIN = { Solana: "SOL", BSC: "BSC", "X Layer": "X Layer", Elysium: "Elysium", Robinhood: "RH" };
 function bulkDuration(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   if (s < 60) return `${s} 秒`;
@@ -449,7 +449,7 @@ function cleanupDetail(row) {
 function cleanupAppliedText(res) {
   if (!res) return "";
   const n = (v) => Number(v) || 0;
-  const head = n(res.deleted) ? `已删 ${n(res.deleted)} 个钱包（${n(res.wallets)} 笔，BSC／RH 同地址两边一起算），封存在 library-archive\\${res.archive}，可以还原。`
+  const head = n(res.deleted) ? `已删 ${n(res.deleted)} 个钱包（${n(res.wallets)} 笔，同一个 0x 地址几条链一起算），封存在 library-archive\\${res.archive}，可以还原。`
     : "没有删任何钱包。";
   return head + (n(res.changed) ? `${n(res.changed)} 个预览后有变（你标了、或盈利更新后过了门槛），没删。` : "");
 }
@@ -620,7 +620,7 @@ if (typeof document !== "undefined") {
         const res = await libraryPost("/api/fomo/board-import", { board: r.board });
         let job = res.job || {};
         const saved = job.pnlSaved || 0;
-        say(`${head}；存了 ${saved} 笔 FOMO 盈利，正在绑新名字（Solana 链上反查、BSC／Robinhood 问 GMGN，会跑几分钟）…`, "saved");
+        say(`${head}；存了 ${saved} 笔 FOMO 盈利，正在绑新名字（Solana 链上反查、BSC 问 GMGN，会跑几分钟）…`, "saved");
         for (let i = 0; i < 400 && job.running; i += 1) {
           await new Promise((ok) => setTimeout(ok, 3000));
           job = (await libraryPost("/api/fomo/board-status", {})).job || {};
@@ -809,7 +809,7 @@ if (typeof document !== "undefined") {
       note.className = "sheet-note";
       note.textContent = "总盈利照这个顺序拿平台自己算的：pump.fun 帐号总盈亏（每颗交易过的币加总）→ FOMO 排行榜「全部」榜的盈利（FOMO 算的总盈利）→ 钱包库里有平台数字的几颗币加总"
         + " → FOMO 30 天／7 天／24 小时榜的盈利（只是那段时间的）；都没有的算盈利不明。「Solana 用 GMGN 补」只补 Solana、GMGN 看得到他买卖的"
-        + "（BSC／Robinhood 的 GMGN 数字常常不准，不补），备注照样只写平台自己算的。没达到门槛的平台用户不会因为是平台用户就导出，符合其他勾选的照常导出。";
+        + "（EVM 链的 GMGN 数字常常不准，不补），备注照样只写平台自己算的。没达到门槛的平台用户不会因为是平台用户就导出，符合其他勾选的照常导出。";
       unknown.append(note);
       return [...boxes, unknown];
     }

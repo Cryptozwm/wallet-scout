@@ -578,11 +578,11 @@ async function fomoHotListInPage() {
     const panel = panelOf(ts.find((b) => HOT.includes(T(b))) || ts[0]);
     if (!panel) return { ok: false, error: "FOMO 左边的代币清单是空的" };
     const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-    const chainOf = { bnb: "bsc", solana: "sol", robinhood: "robinhood" };
+    const chainOf = { bnb: "bsc", solana: "sol" };
     const got = new Map();
     const grab = () => {
       for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-        const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|robinhood)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+        const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
         if (!m) continue;
         const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
         if (got.has(m[1] + ca)) continue;

@@ -106,7 +106,7 @@ BOT_RULE = (f"GMGN 30 天买卖 ≥{BOT_TRADES_30D:,} 笔、"
             f"或 30 天交易 ≥{BOT_TOKENS_30D:,} 颗币（高频）；GMGN 的夹子／刷量／套利标签不准，不单独算。机器人不进钱包库：CA 扫描不写进来，已在库里的先封存再移除、记进机器人名单以后也不再收；"
             f"FOMO／pump.fun 用户一定留、一定导出（就算交易很频繁，标签会写机器人）；"
             f"你标过的（手动标签、备注、私人标签、确认相关、聪明钱追踪中）留着但标成机器人、不导出；你把机器人标签移掉的就不当机器人。"
-            f"BSC／Robinhood 同一个 0x 地址任一边是机器人就整个算")
+            f"同一个 0x 地址在任一条 EVM 链是机器人就整个算")
 BOT_TIER_RULE = (f"分两级：买进后不到 5 秒就卖（秒卖，聪明钱动态算的）或 30 天买卖 ≥{BOT_STRONG_TRADES_30D:,} 笔（约每 3 分钟一笔、24 小时不停）标「机器人」（要避开）；"
                  f"其他 30 天买卖 ≥{BOT_TRADES_30D:,} 笔或交易 ≥{BOT_TOKENS_30D:,} 颗币的标「高频交易」（参考，常是用交易终端、自动止盈的真人）。"
                  f"进不进钱包库、汇不导出两种一样：")
@@ -138,12 +138,12 @@ RULES: list[dict[str, str]] = [
      "rule": "你在查地址页按「找上游」勾选加进来的：在某个会赚钱的钱包 ≥2 颗赚钱的币，都比他早 10 秒～30 分钟买。只代表买的时间在前面，不代表是同一个人、也不代表他真的在跟"},
     *[{"id": tier_id(v), "group": "follow", "label": f"赚{tier_money(v)}+",
        "rule": f"总体盈利 ≥ {tier_money(v)}（跟清理用同一个数字：库里每颗币盈亏加总、GMGN 30 天已实现、GMGN 历史总盈利、平台战绩取最高，"
-               f"BSC、RH 合起来或任一条链单独都算；pump.fun 用户算过帐号总盈亏的以它为准）。只标最高一级"} for v in reversed(PNL_TIERS)],
+               f"同一个 0x 地址每条 EVM 链合起来、或任一条链单独都算；pump.fun 用户算过帐号总盈亏的以它为准）。只标最高一级"} for v in reversed(PNL_TIERS)],
     {"id": "creator", "group": "avoid", "label": "开发者", "rule": "GMGN 标这个钱包是该币的创建者（creator）：发币的人自己的钱包"},
     {"id": "bundle_repeat", "group": "avoid", "label": "反复捆绑",
-     "rule": f"在 ≥{BUNDLE_REPEAT_CAS} 颗不同的币，都跟其他早期地址由同一个非交易所地址出资，或同区块买入＋同交易所出金（同源资金）；只有一颗币的只标「同源资金」当参考。BSC、Robinhood 同一个 0x 地址合起来算"},
+     "rule": f"在 ≥{BUNDLE_REPEAT_CAS} 颗不同的币，都跟其他早期地址由同一个非交易所地址出资，或同区块买入＋同交易所出金（同源资金）；只有一颗币的只标「同源资金」当参考。同一个 0x 地址每条 EVM 链合起来算"},
     {"id": "launch_insider", "group": "avoid", "label": "开盘秒进常拿高倍",
-     "rule": f"≥{LAUNCH_MIN_CAS} 颗不同的币都在开盘后 {LAUNCH_SECONDS} 秒内进场、而且赚到 ≥{LAUNCH_X} 倍（含还没卖的）：很早买、倍数高、而且常常这样。查 CA 的纪录和挖掘纪录合起来算，BSC、Robinhood 同一个 0x 地址合起来算"},
+     "rule": f"≥{LAUNCH_MIN_CAS} 颗不同的币都在开盘后 {LAUNCH_SECONDS} 秒内进场、而且赚到 ≥{LAUNCH_X} 倍（含还没卖的）：很早买、倍数高、而且常常这样。查 CA 的纪录和挖掘纪录合起来算，同一个 0x 地址每条 EVM 链合起来算"},
     {"id": "dealer", "group": "avoid", "label": "庄家（你标的）", "rule": "你在插件卡片上按「庄家」标的，不是自动判定"},
     {"id": "bot", "group": "avoid", "label": "机器人", "rule": BOT_TIER_RULE + BOT_RULE},
     {"id": "hft", "group": "ref", "label": "高频交易", "rule": BOT_TIER_RULE + BOT_RULE},
@@ -169,9 +169,11 @@ TAG_LABELS = {"smart_degen": "gmgn_smart", "sniper": "sniper", "kol": "kol", "re
               "whale": "whale", "top_holder": "top_holder", "bluechip_owner": "bluechip", "transfer_in": "transfer_in",
               **{tag: "insider" for tag in INSIDER_TAGS}, "creator": "creator"}
 PLATFORM_LABEL = {"FOMO": "fomo_user", "pump.fun": "pump_user"}
-LIB_CHAIN = {"bsc": "BSC", "bnb": "BSC", "sol": "Solana", "solana": "Solana", "robinhood": "Robinhood", "elysium": "Elysium"}
-GMGN_SLUG = {"BSC": "bsc", "Solana": "sol", "Robinhood": "robinhood", "Elysium": "elysium", "ETH": "eth", "Base": "base"}
-EVM_LIB = ("BSC", "Robinhood", "Elysium")
+LIB_CHAIN = {"bsc": "BSC", "bnb": "BSC", "sol": "Solana", "solana": "Solana", "robinhood": "Robinhood", "elysium": "Elysium",
+             "xlayer": "X Layer", "x layer": "X Layer", "x-layer": "X Layer"}
+GMGN_SLUG = {"BSC": "bsc", "Solana": "sol", "X Layer": "xlayer", "Robinhood": "robinhood", "Elysium": "elysium", "ETH": "eth", "Base": "base"}
+GMGN_AUTO = {chain: slug for chain, slug in GMGN_SLUG.items() if chain != "Robinhood"}
+EVM_LIB = ("BSC", "X Layer", "Elysium", "Robinhood")
 PLATFORM_SOURCE = "GMGN 前 100 持仓"
 WRITER_SCAN, WRITER_PLATFORM = "CA 扫描", "平台比对"
 QUIET_SINCE = cfg('QUIET_SINCE', 0)
@@ -196,7 +198,7 @@ LABELS_VERSION = "2"
 KEEP_LABELS = {"creator", "bundle_repeat", "launch_insider", "insider", "bundle_member", "sniper", "fomo_user", "pump_user", "gold_regular", "fresh_gold", "top_seller", "diamond", "paper_gold", "upstream"}
 KEEP_GMGN_TAGS = {"sniper", *INSIDER_TAGS}
 QUIET_RULE = (f"总体盈利不到 ${QUIET_PNL_USD:,} 就不留：库里每颗币的盈亏加总、FOMO／pump.fun 平台战绩、GMGN 30 天已实现盈利、GMGN 历史总盈利（按「更新盈亏」查过的），四个都不到 ${QUIET_PNL_USD:,}"
-              f"（同一个 0x 地址在 BSC、Robinhood 合起来算；任一条链单独达标也算，另一条链的亏损不会拖累）。"
+              f"（同一个 0x 地址每条 EVM 链合起来算；任一条链单独达标也算，另一条链的亏损不会拖累）。"
               f"例外照样留：你标过的（手动标签、移除过的标签、备注、私人标签、确认相关）、聪明钱追踪中、有名字的（KOL／推特／网站名字）、"
               f"要避开的（开发者、反复捆绑、开盘秒进常拿高倍）、疑似内部／同源资金／狙击手、FOMO／pump.fun 用户、早买金狗那几条。"
               f"这种钱包预设隐藏；进库满 {PRUNE_AFTER_DAYS} 天、查过 GMGN 30 天统计还是不到 ${QUIET_PNL_USD:,}，"
@@ -274,22 +276,23 @@ CREATE TABLE IF NOT EXISTS fomo_board_pnl (
 CREATE INDEX IF NOT EXISTS idx_rel_src ON relations(chain, src);
 CREATE INDEX IF NOT EXISTS idx_rel_dst ON relations(chain, dst);
 CREATE INDEX IF NOT EXISTS idx_app_ca ON appearances(chain, ca);
--- BSC、Robinhood、Elysium 都是 EVM，同一个 0x 地址是同一个钱包：新进库的一边如果还没有你的标注，就带上另一边的手动标签／移除的自动标签／备注
--- （v2：另一边可能有两列，有标注的那列优先、再看最近更新；三个字段都从同一列拿）
+-- BSC、X Layer、Elysium、Robinhood 都是 EVM，同一个 0x 地址是同一个钱包：新进库的一边如果还没有你的标注，就带上另一边的手动标签／移除的自动标签／备注
+-- （v3：另一边可能有两列，有标注的那列优先、再看最近更新；三个字段都从同一列拿）
 DROP TRIGGER IF EXISTS wallets_evm_share_notes_v1;
-CREATE TRIGGER IF NOT EXISTS wallets_evm_share_notes_v2 AFTER INSERT ON wallets
-WHEN NEW.chain IN ('BSC', 'Robinhood', 'Elysium') AND COALESCE(NEW.manual_labels, '[]') IN ('', '[]')
+DROP TRIGGER IF EXISTS wallets_evm_share_notes_v2;
+CREATE TRIGGER IF NOT EXISTS wallets_evm_share_notes_v3 AFTER INSERT ON wallets
+WHEN NEW.chain IN ('BSC', 'X Layer', 'Elysium', 'Robinhood') AND COALESCE(NEW.manual_labels, '[]') IN ('', '[]')
      AND COALESCE(NEW.removed_labels, '[]') IN ('', '[]') AND COALESCE(NEW.note, '') = ''
 BEGIN
   UPDATE wallets SET
-    manual_labels = (SELECT s.manual_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+    manual_labels = (SELECT s.manual_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'X Layer', 'Elysium', 'Robinhood') AND s.chain <> NEW.chain
                      ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1),
-    removed_labels = (SELECT s.removed_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+    removed_labels = (SELECT s.removed_labels FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'X Layer', 'Elysium', 'Robinhood') AND s.chain <> NEW.chain
                       ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1),
-    note = (SELECT s.note FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+    note = (SELECT s.note FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'X Layer', 'Elysium', 'Robinhood') AND s.chain <> NEW.chain
             ORDER BY (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> '') DESC, s.updated_at DESC, s.chain LIMIT 1)
   WHERE chain = NEW.chain AND address = NEW.address
-    AND EXISTS (SELECT 1 FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'Robinhood', 'Elysium') AND s.chain <> NEW.chain
+    AND EXISTS (SELECT 1 FROM wallets s WHERE s.address = NEW.address AND s.chain IN ('BSC', 'X Layer', 'Elysium', 'Robinhood') AND s.chain <> NEW.chain
                 AND (COALESCE(s.manual_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.removed_labels, '[]') NOT IN ('', '[]') OR COALESCE(s.note, '') <> ''));
 END;
 """
@@ -546,6 +549,8 @@ def user_marked(conn: sqlite3.Connection) -> set[str]:
         marked |= {norm("", r[0]) for r in conn.execute("SELECT address FROM user_labels")}
     if _has_table(conn, "sm_wallets"):
         marked |= {norm(r[0], r[1]) for r in conn.execute("SELECT chain, address FROM sm_wallets WHERE watch=1")}
+    if _has_table(conn, "sm_wallets_retired"):
+        marked |= {norm(r[0], r[1]) for r in conn.execute("SELECT chain, address FROM sm_wallets_retired WHERE watch=1")}
     return marked
 
 
@@ -567,7 +572,7 @@ def _bot_pending(conn: sqlite3.Connection, quiet: dict[tuple[str, str], int | No
     for r in conn.execute("SELECT w.*, (SELECT COUNT(*) FROM appearances a WHERE a.chain=w.chain AND a.address=w.address) AS ca_count "
                           "FROM wallets w WHERE w.pnl30_buys IS NULL AND COALESCE(w.bot_tries,0) < ?", (BOT_MAX_TRIES,)):
         key = (r["chain"], r["address"])
-        if r["chain"] not in GMGN_SLUG or key in bots or key in sm or norm(*key) in plats:
+        if r["chain"] not in GMGN_AUTO or key in bots or key in sm or norm(*key) in plats:
             continue
         groups = {LABEL_GROUP.get(label) for label in effective_labels(r) if label != "gmgn_bundler"}
         if key not in quiet and groups & {"follow", "avoid"}:
@@ -1242,7 +1247,7 @@ def token_summary(payload: dict[str, Any]) -> dict[str, Any]:
             "note": f"标签是钱包整体的，可能来自别颗币；总体盈利不到 {QUIET_TEXT} 的钱包在钱包库预设隐藏。"}
 
 
-ADDRESS_RE = {"BSC": re.compile(r"^0x[0-9a-f]{40}$"), "Robinhood": re.compile(r"^0x[0-9a-f]{40}$"), "Elysium": re.compile(r"^0x[0-9a-f]{40}$"),
+ADDRESS_RE = {**{chain: re.compile(r"^0x[0-9a-f]{40}$") for chain in EVM_LIB},
               "Solana": re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")}
 REVIEW_SOURCE = "你确认的关联"
 EVM_CHAINS = EVM_LIB
@@ -1277,7 +1282,7 @@ def _ensure_wallet(conn: sqlite3.Connection, chain: str, address: str, now: int)
 def update_wallet(payload: dict[str, Any]) -> dict[str, Any]:
     chain = lib_chain(payload.get("chain"))
     if not chain:
-        raise ValueError("钱包库只收 BSC、Solana、Robinhood、Elysium 的地址")
+        raise ValueError("钱包库只收 BSC、Solana、X Layer、Elysium、Robinhood 的地址")
     address = norm(chain, payload.get("address"))
     clean = lambda values: [str(v).strip()[:40] for v in (values or []) if str(v).strip()][:20]
     now = int(time.time())
@@ -1319,7 +1324,7 @@ def review_link(payload: dict[str, Any]) -> dict[str, Any]:
 
     chain = lib_chain(payload.get("chain"))
     if not chain:
-        raise ValueError("钱包库只收 BSC、Solana、Robinhood、Elysium 的地址")
+        raise ValueError("钱包库只收 BSC、Solana、X Layer、Elysium、Robinhood 的地址")
     address = norm(chain, payload.get("address"))
     kind = str(payload.get("kind") or "")
     if kind not in {"group", "wallet"}:
@@ -1675,6 +1680,8 @@ def wallet_groups(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
         mark(conn.execute("SELECT '', address FROM user_labels"), "mark")
     if "sm_wallets" in tables:
         mark(conn.execute("SELECT chain, address FROM sm_wallets WHERE watch=1"), "sm")
+    if "sm_wallets_retired" in tables:
+        mark(conn.execute("SELECT chain, address FROM sm_wallets_retired WHERE watch=1"), "sm")
     return groups
 
 
@@ -1691,7 +1698,7 @@ def quiet_wallets(conn: sqlite3.Connection) -> dict[tuple[str, str], int | None]
     return out
 
 
-CLEANUP_SCOPES = {"": "全部", "Solana": "Solana", "EVM": "BSC／Robinhood／Elysium"}
+CLEANUP_SCOPES = {"": "全部", "Solana": "Solana", "EVM": "BSC／X Layer／Elysium／Robinhood"}
 CLEANUP_KEEP_ORDER = ("mark", "sm", "named", "avoid", "gold", "platform")
 
 
@@ -1767,7 +1774,7 @@ def cleanup_candidates(conn: sqlite3.Connection, threshold: float, platform: boo
 def cleanup_rule(threshold: float, platform: bool, scope: str, young: bool) -> str:
     return (f"手动清理：总体盈利（库里每颗币的盈亏加总、GMGN 30 天已实现、GMGN 历史总盈利、平台战绩，有数据的取最高；pump.fun 用户算过帐号总盈亏的以它为准）不到 ${threshold:,.0f}；"
             f"链：{CLEANUP_SCOPES.get(scope, scope)}；{'平台用户也一起看' if platform else '平台用户不删'}；{f'进库不满 {PRUNE_AFTER_DAYS} 天的也删' if young else f'进库不满 {PRUNE_AFTER_DAYS} 天的不删'}；"
-            "你标过的、聪明钱追踪中、有名字的、要避开的、早买金狗那几条照样不删；BSC、RH 任一条链单独达标也不删")
+            "你标过的、聪明钱追踪中、有名字的、要避开的、早买金狗那几条照样不删；0x 地址任一条链单独达标也不删")
 
 
 def cleanup_apply(groups: set[str] | list[str], threshold: float, platform: bool = False, scope: str = "", young: bool = True,
@@ -2051,11 +2058,12 @@ SERVICE_SOL_HOURS = 72
 SERVICE_BATCH = 150
 SERVICE_RECHECK = 30 * 86400
 FUNDER_MAX = 20
-RELATION_DUST = {"BNB": 0.001, "ETH": 0.0003, "主币": 0.0003, "SOL": 0.003,
+RELATION_DUST = {"BNB": 0.001, "ETH": 0.0003, "主币": 0.0003, "SOL": 0.003, "OKB": 0.01,
                  "USDT": 1.0, "USDC": 1.0, "USD1": 1.0, "BUSD": 1.0, "FDUSD": 1.0}
 SERVICE_RPC = {"BSC": ("https://bsc-rpc.publicnode.com", "https://rpc-bsc.48.club"),
                "Robinhood": ("https://robinhood-rpc.publicnode.com", "https://rpc.mainnet.chain.robinhood.com"),
                "Elysium": ("https://rpc.elysium.kinetiq.xyz",),
+               "X Layer": ("https://xlayer-rpc.publicnode.com", "https://rpc.xlayer.tech"),
                "Solana": ("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com")}
 SERVICE_SCHEMA = """CREATE TABLE IF NOT EXISTS service_wallets (
   chain TEXT NOT NULL, address TEXT NOT NULL, service INTEGER DEFAULT 0, sent INTEGER, span_h REAL, note TEXT DEFAULT '',
@@ -2557,7 +2565,7 @@ def refresh_tokens(fetch: Any, now: float | None = None, limit: int = 10, pause:
                 "ORDER BY info_at IS NOT NULL, info_at", (now - TOKEN_REFRESH_SECONDS, now - TOKEN_REFRESH_DAYS * 86400)).fetchall()
             todo = []
             for r in rows:
-                if r["chain"] not in GMGN_SLUG:
+                if r["chain"] not in GMGN_AUTO:
                     continue
                 need = r["backfill_at"] is None and conn.execute(
                     "SELECT 1 FROM appearances WHERE chain=? AND ca=? AND instr(COALESCE(source,''), ?)>0 AND entry_ts IS NULL LIMIT 1",
@@ -2623,7 +2631,7 @@ def check_quiet_stats(fetch: Any, now: float | None = None, limit: int = 40, pau
         conn = connect()
         try:
             quiet = quiet_wallets(conn)
-            keys = sorted((key for key, fs in quiet.items() if fs is not None and fs <= horizon and key[0] in GMGN_SLUG), key=lambda k: quiet[k])
+            keys = sorted((key for key, fs in quiet.items() if fs is not None and fs <= horizon and key[0] in GMGN_AUTO), key=lambda k: quiet[k])
             todo = [(key, conn.execute("SELECT COALESCE(pnl30_tries,0) FROM wallets WHERE chain=? AND address=?", key).fetchone()[0])
                     for key in _waiting_stats(conn, keys)]
         finally:
@@ -2682,7 +2690,7 @@ def refresh_platform_strength(fetch: Any, now: float | None = None, limit: int =
                 "ORDER BY w.pf_at IS NOT NULL, w.pf_at, w.address", (now - PF_REFRESH_DAYS * 86400,)).fetchall()
         finally:
             conn.close()
-    todo = [(r["chain"], r["address"], r["tries"]) for r in rows if r["chain"] in GMGN_SLUG][:limit]
+    todo = [(r["chain"], r["address"], r["tries"]) for r in rows if r["chain"] in GMGN_AUTO][:limit]
     out: dict[str, Any] = {"todo": len(todo), "checked": 0, "gaveUp": 0, "errors": [], "rateLimited": False}
 
     def fail(chain: str, address: str, tries: int, exc: Exception) -> None:
@@ -2935,7 +2943,7 @@ def _platform_handle(raw: Any, address: str) -> tuple[str, str]:
 
 
 def platform_names_add(chain: str, platform: str, items: list[dict[str, Any]], ca: str = "", rename: bool = False) -> dict[str, Any]:
-    if chain not in {"BSC", "Solana", "Robinhood", "Elysium"} or platform not in {"FOMO", "pump.fun"}:
+    if chain not in {"BSC", "Solana", "X Layer", "Elysium", "Robinhood"} or platform not in {"FOMO", "pump.fun"}:
         raise ValueError("平台名字的链或平台不对")
     now = int(time.time())
     ca = norm(chain, ca) if ca else ""
@@ -3193,7 +3201,7 @@ def pump_sync_import(payload: dict[str, Any]) -> dict[str, Any]:
 def _tier_pending(conn: sqlite3.Connection) -> list[tuple[str, str, int, int]]:
     return [(r["chain"], r["address"], r["bot_tries"] or 0, 0) for r in conn.execute(
         "SELECT chain, address, bot_tries FROM wallets WHERE pnl30_buys IS NULL AND pnl30_tokens>=? AND COALESCE(bot_tries,0)<? "
-        "ORDER BY pnl30_tokens DESC", (BOT_TOKENS_30D, BOT_MAX_TRIES)) if r["chain"] in GMGN_SLUG]
+        "ORDER BY pnl30_tokens DESC", (BOT_TOKENS_30D, BOT_MAX_TRIES)) if r["chain"] in GMGN_AUTO]
 
 
 def check_bot_stats(fetch: Any, now: float | None = None, limit: int = BOT_CHECK_PER_ROUND, pause: float = 2.0) -> dict[str, Any]:

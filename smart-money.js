@@ -111,12 +111,17 @@ function dur(sec) {
 }
 function entryText(sec) { return sec < 0 ? `毕业前 ${dur(-sec)}` : `开盘 ${dur(sec)}`; }
 
-const CHAIN_NAME = { bsc: "BSC", sol: "SOL", robinhood: "RH", elysium: "Elysium" };
+const CHAIN_NAME = { bsc: "BSC", sol: "SOL", xlayer: "X Layer", elysium: "Elysium", robinhood: "RH" };
 const DEX_SLUG = { bsc: "bsc", sol: "solana", elysium: "elysium" };
+const GECKO_SLUG = { xlayer: "x-layer" };
 function chainName(c) { return CHAIN_NAME[c] || "BSC"; }
 function gmgnToken(c, ca) { return `https://gmgn.ai/${c}/token/${encodeURIComponent(ca)}`; }
 function gmgnWallet(c, a) { return `https://gmgn.ai/${c}/address/${encodeURIComponent(a)}`; }
-function dexToken(c, ca) { return DEX_SLUG[c] ? `https://dexscreener.com/${DEX_SLUG[c]}/${encodeURIComponent(ca)}` : ""; }
+function dexToken(c, ca) {
+  if (GECKO_SLUG[c]) return `https://www.geckoterminal.com/${GECKO_SLUG[c]}/tokens/${encodeURIComponent(ca)}`;
+  return DEX_SLUG[c] ? `https://dexscreener.com/${DEX_SLUG[c]}/${encodeURIComponent(ca)}` : "";
+}
+const dexName = (c) => (GECKO_SLUG[c] ? "GeckoTerminal" : "DexScreener");
 function analyzeLink(x) { return `./analyze.html?q=${encodeURIComponent(x)}`; }
 
 function logoNode(url, sym, size) {
@@ -155,7 +160,7 @@ function walletTags(w) {
     const fomo = p.platform === "FOMO";
     out.push(h("span", { class: `tag ${fomo ? "fomo" : "pump"}`, text: `${fomo ? "FOMO" : "pump"}：${p.handle}`, title: `${p.platform} 帐号 ${p.handle}${p.x ? `（X @${p.x}）` : ""}` }));
   }
-  if (w.fomoWallet && !plats.some((p) => p.platform === "FOMO")) out.push(h("span", { class: "tag fomo", text: "FOMO 钱包", title: "这个 0x 地址在 BSC 或 RH 链上绑定 FOMO 的钱包合约（EIP-7702），是 FOMO App 的用户；名字要到他赚钱那颗币的 FOMO 币页按「持币」书签对（还拿着才对得到）" }));
+  if (w.fomoWallet && !plats.some((p) => p.platform === "FOMO")) out.push(h("span", { class: "tag fomo", text: "FOMO 钱包", title: "这个 0x 地址在链上绑定 FOMO 的钱包合约（EIP-7702），是 FOMO App 的用户；名字要到他赚钱那颗币的 FOMO 币页按「持币」书签对（还拿着才对得到）" }));
   const tier = pnlTierTag(w);
   if (tier) out.push(tier);
   if (w.kindText && w.kind !== "ally") out.push(h("span", { class: `tag ${KIND_TAG[w.kind] || ""}`, text: w.kindText }));
@@ -254,16 +259,16 @@ function renderStatus() {
     $("status-note").textContent = `已存 ${t.trades.toLocaleString()} 笔交易，评过 ${t.scored.toLocaleString()} 个钱包`;
   }
   const names = { "sol:smartmoney": "SOL 聪明钱", "bsc:smartmoney": "BSC 聪明钱", "sol:kol": "SOL KOL", "bsc:kol": "BSC KOL",
-    "elysium:smartmoney": "Elysium 聪明钱", "elysium:kol": "Elysium KOL" };
+    "xlayer:smartmoney": "X Layer 聪明钱", "xlayer:kol": "X Layer KOL", "elysium:smartmoney": "Elysium 聪明钱", "elysium:kol": "Elysium KOL" };
   for (const f of t.feeds) {
     const key = `${f.chain}:${f.kind}`;
     const chip = h("span", { class: `chip${f.error ? " is-err" : f.gap ? " is-warn" : ""}`, title: f.error || (f.gap ? "两次抓取之间可能有漏，已自动缩短间隔" : `每 ${f.interval} 秒抓一次`) },
       names[key] || key, h("b", { text: f.lastAt ? ago(Math.floor(f.lastAt)) : "等待中" }));
     chips.append(chip);
   }
-  chips.append(h("span", { class: "chip", title: "私人标签＋手动加入的钱包，每 10 分钟批量看谁有交易，有动才抓明细；0x 钱包 BSC 和 RH 都看，同一个地址只算一个" },
+  chips.append(h("span", { class: "chip", title: "私人标签＋手动加入的钱包，每 10 分钟批量看谁有交易，有动才抓明细；0x 钱包 BSC、X Layer、Elysium 都看，同一个地址只算一个" },
     "我的名单", h("b", { text: `${t.watch} 个` })));
-  if (t.scoreQueue) chips.append(h("span", { class: "chip", title: "排队等着用 GMGN 30 天数据评分：新钱包、和评过分满 7 天又有新买单的；RH 钱包要在 RH 有交易才评，没交易的不算在这里" }, "待评分", h("b", { text: String(t.scoreQueue) })));
+  if (t.scoreQueue) chips.append(h("span", { class: "chip", title: "排队等着用 GMGN 30 天数据评分：新钱包、和评过分满 7 天又有新买单的；X Layer、Elysium 的钱包要在那条链有交易才评，没交易的不算在这里" }, "待评分", h("b", { text: String(t.scoreQueue) })));
   if (t.pnlDue) chips.append(h("span", { class: "chip", title: "30 天盈利超过 7 天没查的钱包，背景每分钟最多重查一个（盈利等级用，不影响信号）" }, "待重查盈利", h("b", { text: String(t.pnlDue) })));
   if (t.gmgn.remaining != null) chips.append(h("span", { class: "chip", title: "GMGN 免费额度很紧，背景收集会留一点给一键分析" }, "GMGN 额度", h("b", { text: `${t.gmgn.remaining}/5` })));
   if (t.lastError && !t.gmgn.blockedUntil) {
@@ -420,10 +425,13 @@ function renderSignals() {
   if (!signals.length) {
     const t = d.tracker;
     const first = !t || t.trades < 20;
-    if (state.chain === "robinhood") {
+    const quiet = ["xlayer", "elysium"].includes(state.chain) && !c.trades;
+    if (quiet) {
+      const bad = (t?.feeds || []).filter((f) => f.chain === state.chain && f.error);
       box.append(h("div", { class: "empty" },
-        h("strong", { text: c.trades ? "这段时间 RH 还没有共识" : "RH 名单这段时间没有交易" }),
-        "GMGN 没有 RH 的聪明钱／KOL 动态，这里只看你名单里的钱包（私人标签、BSC 名单同步过去的、RH 挖掘候选），每 10 分钟看一次谁有交易。可以把时间窗拉长到 4 时或 24 时。"));
+        h("strong", { text: `${chainName(state.chain)} 这段时间没有聪明钱买卖` }),
+        bad.length ? `GMGN 的 ${chainName(state.chain)} 动态目前抓不到（${bad[0].error}），先只看你名单里的钱包，每 10 分钟看一次谁有交易。`
+          : `${chainName(state.chain)} 的聪明钱比较少，可以把时间窗拉长到 4 时或 24 时。`));
       return;
     }
     box.append(h("div", { class: "empty" },
@@ -715,11 +723,11 @@ function fomoHotGrab() {
       if (!panel) return alert("清单还没加载，等一下再按");
       const on = tabs.find((b) => b.getAttribute("aria-selected") === "true" || b.dataset.state === "active" || b.classList.contains("bg-bg-tertiary-solid"));
       const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-      const chainOf = { bnb: "bsc", solana: "sol", robinhood: "robinhood" };
+      const chainOf = { bnb: "bsc", solana: "sol" };
       const seen = new Map();
       const grab = () => {
         for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|robinhood)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
           if (!m) continue;
           const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
           if (seen.has(m[1] + ca)) continue;
@@ -742,7 +750,7 @@ function fomoHotGrab() {
       const tab = on ? on.textContent.trim() : "";
       const n = (c) => tokens.filter((t) => t.chain === c).length;
       const text = JSON.stringify({ kind: "fomo-hot", v: 1, at: Date.now(), tab, tokens });
-      const msg = `FOMO「${tab || "代币清单"}」${tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、RH ${n("robinhood")}（只有链、CA 和币名）`;
+      const msg = `FOMO「${tab || "代币清单"}」${tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}（只有链、CA 和币名）`;
       try {
         await navigator.clipboard.writeText(text);
         alert(`已拷贝 ${msg}。回挖掘页按「从剪贴板粘贴」或 Ctrl+V`);
@@ -759,7 +767,7 @@ function parseFomoHot(text) {
   try { o = JSON.parse(text); } catch { return null; }
   if (o && o.kind === "wi-fomo") o = o.hot;
   if (!o || o.kind !== "fomo-hot" || !Array.isArray(o.tokens)) return null;
-  const ok = { bsc: /^0x[0-9a-f]{40}$/, robinhood: /^0x[0-9a-f]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
+  const ok = { bsc: /^0x[0-9a-f]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
   const tokens = o.tokens.filter((t) => t && ok[t.chain]?.test(String(t.ca)))
     .map((t) => ({ chain: t.chain, ca: String(t.ca), symbol: String(t.symbol || "").slice(0, 40) }));
   const holders = {};
@@ -820,16 +828,16 @@ function renderFomoBoard(job) {
   const why = list(job.why);
   const ev = job.evm || {};
   const evmOn = job.withEvm != null;
-  const head = `${stamp(job.startedAt)} 送去绑名字的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC／RH 持仓）` : "）");
+  const head = `${stamp(job.startedAt)} 送去绑名字的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC 持仓）` : "）");
   const evmText = !evmOn || !job.withEvm ? ""
-    : `BSC／RH：${ev.known ? `${ev.known} 人已经有 BSC／RH 名字不再查，` : ""}要比的 ${ev.users || 0} 人，`
+    : `BSC：${ev.known ? `${ev.known} 人已经有 BSC 名字不再查，` : ""}要比的 ${ev.users || 0} 人，`
       + `用 GMGN 前 100 持有人比数量查了 ${ev.done || 0}/${ev.tokens || 0} 颗币` + (ev.skipped ? `（还有 ${ev.skipped} 颗排在后面没查）` : "")
       + (ev.failed ? `、${ev.failed} 颗查找失败` : "") + (list(job.evmWhy) ? `；没绑的：${list(job.evmWhy)}` : "") + (ev.error ? `；停下：${ev.error}` : "") + "。";
   $("fomo-board-status").textContent = job.running && job.phase === "evm"
-    ? `${head}：SOL 绑好 ${job.solBound || 0} 人；BSC／RH 用 GMGN 前 100 持有人比数量中 ${ev.done || 0}/${ev.tokens || 0} 颗币（一颗约 13 秒，跟收集共用 GMGN 额度，这页可以先做别的）…`
+    ? `${head}：SOL 绑好 ${job.solBound || 0} 人；BSC 用 GMGN 前 100 持有人比数量中 ${ev.done || 0}/${ev.tokens || 0} 颗币（一颗约 13 秒，跟收集共用 GMGN 额度，这页可以先做别的）…`
     : job.running
     ? `${head}：反查 SOL 持仓地址中 ${job.done}/${job.total}（已问 Solana 节点 ${job.rpc || 0} 次，这页可以先做别的）…`
-    : `${head}：${fomoBoardBoundText(job)}（` + (evmOn ? `SOL ${job.solBound || 0}、BSC／RH ${job.evmBound || 0}；` : "")
+    : `${head}：${fomoBoardBoundText(job)}（` + (evmOn ? `SOL ${job.solBound || 0}、BSC ${job.evmBound || 0}；` : "")
       + `新绑 ${job.added}、已有 ${job.same}、改名 ${job.renamedCount}；`
       + (job.libAdded != null ? `新加进钱包库 ${job.libAdded} 个、本来就在库里 ${job.inLibrary} 个）。` : `其中 ${job.inLibrary} 个地址在钱包库里）。`)
       + (why ? `SOL 没绑的：${why}。` : "") + (evmOn ? evmText : (job.noSol ? `没有 SOL 持仓的 ${job.noSol} 人这版不绑。` : ""))
@@ -856,7 +864,7 @@ async function pollFomoBoard() {
   try { r = await api("/api/fomo/board-status"); } catch { return; }
   renderFomoBoard(r.job);
   if (r.job && r.job.running) fomoBoardTimer = setTimeout(pollFomoBoard, 2000);
-  else if (r.job && r.job.finishedAt && Date.now() / 1000 - r.job.finishedAt < 5) toast(`FOMO 排行榜绑定完成：${fomoBoardBoundText(r.job)}` + (r.job.withEvm != null ? `（SOL ${r.job.solBound || 0}、BSC／RH ${r.job.evmBound || 0}）` : ""));
+  else if (r.job && r.job.finishedAt && Date.now() / 1000 - r.job.finishedAt < 5) toast(`FOMO 排行榜绑定完成：${fomoBoardBoundText(r.job)}` + (r.job.withEvm != null ? `（SOL ${r.job.solBound || 0}、BSC ${r.job.evmBound || 0}）` : ""));
 }
 
 async function applyFomoBoard(text) {
@@ -982,8 +990,8 @@ function applyFomoHot(text) {
 function fomoHotFor(chain) { return (state.fomoHot?.tokens || []).filter((t) => t.chain === chain); }
 
 function mineOrder(tokens) {
-  return [state.mineChain, ...["bsc", "sol", "robinhood", "elysium"].filter((c) => c !== state.mineChain)]
-    .filter((c) => !(state.mineSrc === "pump" && c === "elysium"))
+  return [state.mineChain, ...["bsc", "sol", "xlayer", "elysium"].filter((c) => c !== state.mineChain)]
+    .filter((c) => !(state.mineSrc === "pump" && !["bsc", "sol"].includes(c)))
     .filter((c) => !tokens || tokens.some((t) => t.chain === c)).map(chainName).join(" → ");
 }
 
@@ -1009,7 +1017,7 @@ function renderFomoHot() {
     : state.mineNamesOk ? `其中 ${nh} 颗带 FOMO 持有人，挖的时候顺便对名字。` : `其中 ${nh} 颗带 FOMO 持有人，要等服务器重启成新版才会拿来对名字。`)
     : hot.v >= 2 || viaExt ? "" : "这份是旧版「热门」书签抓的、没有 FOMO 持有人：把下面的「热门」重新拖到书签列，之后按会顺便抓持有人、挖的时候对名字。";
   const names = list.slice(0, 8).map((t) => t.symbol || `${t.ca.slice(0, 6)}…`).join("、");
-  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} ${hot.via === "ext" ? "插件抓的" : "粘贴的"} FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、RH ${n("robinhood")}。`
+  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} ${hot.via === "ext" ? "插件抓的" : "粘贴的"} FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}。`
     + (regrab ? "" : state.mineAll && state.mineAllOk ? `按「开始挖掘」会照 ${mineOrder(hot.tokens)} 依序把 ${hot.tokens.length} 颗都挖完，24 小时内扫过的会跳过。`
       : list.length ? `按「开始挖掘」会挖 ${chainName(state.mineChain)} 的 ${list.length} 颗（${names}${list.length > 8 ? " …" : ""}），24 小时内扫过的会跳过。` : `里面没有 ${chainName(state.mineChain)} 的币，换一条链。`)
     + stale + who;
@@ -1205,7 +1213,7 @@ function renderReviewWallets(r, multi) {
       : `还没有钱包参与到 ${min} 笔算过模拟的信号（旧纪录要等覆盘慢慢重算）。`;
   } else {
     $("rv-best-note").textContent = r.walletsRanked
-      ? `至少 ${min} 笔有结果才排名，这段期间有 ${r.walletsRanked} 个钱包够格。只算信号当下还拿着的钱包，同一个 0x 地址 BSC、RH 合在一起算。`
+      ? `至少 ${min} 笔有结果才排名，这段期间有 ${r.walletsRanked} 个钱包够格。只算信号当下还拿着的钱包，同一个 0x 地址每条 EVM 链合在一起算。`
       : `还没有钱包参与到 ${min} 笔有结果的信号。`;
   }
   for (const [id, list] of [["rv-best", r.best], ["rv-worst", r.worst]]) {
@@ -1260,7 +1268,7 @@ function reviewMultiWalletRow(w, label) {
     winCell: h("span", { class: "w-num" }, h("small", { text: "合计" }), h("span", { class: signCls(w.totalUsd), text: usd(w.totalUsd, true) })),
     midCell: h("span", { class: "w-num" }, h("small", { text: "2 倍／5 倍" }), `${w.x2}／${w.x5}`),
     lastCell: h("span", { class: "w-num", title: w.bestSymbol || "" }, h("small", { text: "最高" }), multText(w.bestMult)),
-    lead: w.chains.length > 1 ? h("span", { class: "tag neutral", text: "BSC、RH 合并", title: "同一个 0x 地址在两条链的信号合在一起算" }) : null,
+    lead: w.chains.length > 1 ? h("span", { class: "tag neutral", text: `${w.chains.map(chainName).join("、")} 合并`, title: "同一个 0x 地址在这几条链的信号合在一起算" }) : null,
     note: `${w.simN} 笔算过模拟，原始每笔 ${pct(w.avgRet)}${w.bestSymbol ? `，最高那颗是 ${w.bestSymbol}` : ""}；胜率 ${rate(w.winRate)}（辅助）；最近 ${ago(w.lastAt)}`,
     extra: h("div", {}, chips, rel),
     after: loadReview,
@@ -1275,7 +1283,7 @@ function reviewWalletRow(w) {
     winCell: h("span", { class: "w-num" }, h("small", { text: "胜／败／平" }), `${w.win}／${w.loss}／${w.flat}`),
     midCell: h("span", { class: "w-num" }, h("small", { text: "最高涨幅中位数" }), h("span", { class: signCls(w.medPeak), text: pct(w.medPeak) })),
     lastCell: h("span", { class: "w-num", title: stamp(w.lastAt) }, h("small", { text: "最近" }), ago(w.lastAt)),
-    lead: w.chains.length > 1 ? h("span", { class: "tag neutral", text: "BSC、RH 合并", title: "同一个 0x 地址在两条链的信号合在一起算" }) : null,
+    lead: w.chains.length > 1 ? h("span", { class: "tag neutral", text: `${w.chains.map(chainName).join("、")} 合并`, title: "同一个 0x 地址在这几条链的信号合在一起算" }) : null,
     extra: chips,
     after: loadReview,
   });
@@ -1353,7 +1361,7 @@ function openReviewSignal(x) {
         h("div", { class: "d-addr" }, h("span", { class: "addr", text: x.ca }), copyBtn(x.ca)))),
     h("div", { class: "d-links" },
       h("a", { href: gmgnToken(x.chain, x.ca), target: "_blank", rel: "noopener noreferrer", text: "GMGN" }),
-      dexToken(x.chain, x.ca) ? h("a", { href: dexToken(x.chain, x.ca), target: "_blank", rel: "noopener noreferrer", text: "DexScreener" }) : null,
+      dexToken(x.chain, x.ca) ? h("a", { href: dexToken(x.chain, x.ca), target: "_blank", rel: "noopener noreferrer", text: dexName(x.chain) }) : null,
       h("a", { href: analyzeLink(x.ca), target: "_blank", rel: "noopener", text: "查这个地址" })),
     h("dl", { class: "stat-grid" },
       multi ? stat("最高倍数", h("span", { class: x.peak >= 1 ? "up" : "", text: x.peak == null ? "—" : multText(1 + x.peak) }), "24 小时内 K 线最高价，含影线") : null,
@@ -1631,7 +1639,7 @@ async function openToken(chain, ca, sig) {
           h("div", { class: "d-addr" }, h("span", { class: "addr", text: ca }), copyBtn(ca)))),
       h("div", { class: "d-links" },
         h("a", { href: gmgnToken(chain, ca), target: "_blank", rel: "noopener noreferrer", text: "GMGN" }),
-        dexToken(chain, ca) ? h("a", { href: dexToken(chain, ca), target: "_blank", rel: "noopener noreferrer", text: "DexScreener" }) : null,
+        dexToken(chain, ca) ? h("a", { href: dexToken(chain, ca), target: "_blank", rel: "noopener noreferrer", text: dexName(chain) }) : null,
         h("a", { href: analyzeLink(ca), target: "_blank", rel: "noopener", text: "查这个地址" })),
       h("dl", { class: "stat-grid" },
         stat("现价", priceNode(tok.price), sig?.entryPrice ? h("small", {}, "他们的均价 ", priceNode(sig.entryPrice)) : null),

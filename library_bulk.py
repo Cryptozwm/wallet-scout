@@ -195,7 +195,7 @@ def start_preview(payload: dict[str, Any], runner: Callable[[Callable[[], None]]
         rows = sorted((_row(g, d, names) for g, d in due.items()), key=lambda r: (r["best"], r["address"]))
         by_chain: dict[str, int] = {}
         for r in rows:
-            k = "Solana" if "Solana" in r["chains"] else "BSC／RH"
+            k = "Solana" if "Solana" in r["chains"] else "EVM"
             by_chain[k] = by_chain.get(k, 0) + 1
         week = time.time() - wl.PRUNE_AFTER_DAYS * 86400
         pid = secrets.token_hex(8)

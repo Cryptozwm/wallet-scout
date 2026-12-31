@@ -51,7 +51,7 @@ const platText = (p) => (p === "pump.fun" ? "pump" : p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clip = (s, n) => (String(s || "").length > n ? `${String(s).slice(0, n)}…` : String(s || ""));
 const serverUrl = () => String(state.settings.server || DEFAULTS.server).replace(/\/+$/, "");
-const gmgnWallet = (chain, address) => `https://gmgn.ai/${["sol", "robinhood", "elysium", "base", "eth"].includes(chain) ? chain : "bsc"}/address/${address}`;
+const gmgnWallet = (chain, address) => `https://gmgn.ai/${["sol", "xlayer", "robinhood", "elysium", "base", "eth"].includes(chain) ? chain : "bsc"}/address/${address}`;
 const siteName = (address) => {
   const h = state.data && (state.data.holders || []).find((x) => x.address === address);
   if (h && h.name) return { name: h.name, src: "GMGN" };

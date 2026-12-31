@@ -21,11 +21,13 @@ import wallet_library as wl
 from oss_config import DATA_DIR, cfg
 
 HOST = "https://openapi.gmgn.ai"
-CHAINS = ("bsc", "sol", "robinhood", "elysium")
-EVM_CHAINS = {"bsc", "robinhood", "elysium"}
+CHAINS = ("bsc", "sol", "xlayer", "elysium")
+EVM_CHAINS = {"bsc", "xlayer", "elysium"}
+RETIRED_EVM = {"robinhood"}
 DEX_CHAIN = {"bsc": "bsc", "sol": "solana", "elysium": "elysium"}
-LIB_CHAIN = {"bsc": "BSC", "sol": "Solana", "robinhood": "Robinhood", "elysium": "Elysium"}
-CHAIN_SHORT = {"bsc": "BSC", "sol": "SOL", "robinhood": "RH", "elysium": "Elysium"}
+GECKO_CHAIN = {"xlayer": "x-layer"}
+LIB_CHAIN = {"bsc": "BSC", "sol": "Solana", "xlayer": "X Layer", "robinhood": "Robinhood", "elysium": "Elysium"}
+CHAIN_SHORT = {"bsc": "BSC", "sol": "SOL", "xlayer": "X Layer", "robinhood": "RH", "elysium": "Elysium"}
 LOCAL_TZ = datetime.now().astimezone().tzinfo
 EVM_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
 SOL_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
@@ -41,19 +43,34 @@ BASE_TOKENS = {
     "0xe9e7cea3dedca5984780bafc599bd69add087d56",
     "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
     "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+    "0xe538905cf8410324e03a5a23c1c177a474d59b2b",
+    "0x1e4a5963abfd975d8c9021ce480b42188849d41d",
+    "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+    "0x74b7f16337b8972027f6196a17a631ac6de26d22",
+    "0x4ae46a509f6b1d9056937ba4500cb143933d2dc8",
+    "0x5a77f1443d16ee5761d310e38b62f77f726bc71c",
+    "0xea034fb02eb1808c2cc3adbc15f447b93cbe08e1",
+    "0xb6ceceab302e2e4948951ee7843fc24e92933061",
 }
 NON_MEME_TOKENS = {
     "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh",
     "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
     "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
     "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+    "0xb7c00000bcdeef966b20b3d884b98e64d2b06b4f",
+    "0xe7b000003a45145decf8a28fc755ad5ec5ea025a",
+    "0x505000008de8748dbd4422ff4687a4fc9beba15b",
+    "0x6c6494fd9962eb98b94ffa48f6679058f820700e",
 }
+WRAPPED_STOCK = re.compile(r"^w[A-Z][A-Z0-9.]{0,7}x$")
 
 
 def non_meme(chain: str, ca: str, symbol: Any = "") -> bool:
     if ca in BASE_TOKENS or ca in NON_MEME_TOKENS:
         return True
     sym = str(symbol or "").strip()
+    if chain == "xlayer":
+        return bool(WRAPPED_STOCK.match(sym))
     return chain == "sol" and ca.startswith("Xs") and not ca.endswith("pump") and len(sym) >= 2 and sym.endswith("x")
 
 
@@ -61,14 +78,14 @@ KEEP_SECONDS = 3 * 86400
 TRADE_ARCHIVE_SECONDS = 30 * 86400
 FOLLOW_DELAY = 60
 FOLLOW_GAP = 1800
-WALLET_KEY_SQL = "CASE WHEN chain IN ('bsc','robinhood','elysium') THEN 'evm:' || address ELSE chain || ':' || address END"
+WALLET_KEY_SQL = "CASE WHEN chain IN ('bsc','xlayer','elysium','robinhood') THEN 'evm:' || address ELSE chain || ':' || address END"
 MINE_TOKENS = cfg('MINE_TOKENS', 20)
 MINE_SKIP_SECONDS = 86400
 MINE_MANUAL_MAX = cfg('MINE_MANUAL_MAX', 30)
 MINE_MIN_ATH = cfg('MINE_MIN_ATH', 500000)
 PUMP_HOT_URL = "https://frontend-api-v3.pump.fun/coins/boards/trending"
-PUMP_HOT_CAIP = {"bsc": "eip155:56", "sol": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "robinhood": "eip155:4663"}
-PUMP_HOT_CHAIN = {"bsc": "bsc", "sol": "solana", "robinhood": "robinhood"}
+PUMP_HOT_CAIP = {"bsc": "eip155:56", "sol": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}
+PUMP_HOT_CHAIN = {"bsc": "bsc", "sol": "solana"}
 MINE_SOURCES = ("auto", "pump", "fomo")
 MINE_RULE = 2
 MINE_RECHECK = 15
@@ -187,7 +204,7 @@ CREATE INDEX IF NOT EXISTS idx_smta_ts ON sm_trades_archive(ts);
 """
 TRADE_COLS = "chain, tx, maker, token, side, symbol, usd, amount, price, cost, full, ts, source"
 
-SCORE_DUE_SQL = ("watch>=0 AND (want_score=1 OR (watch=1 AND scored_at IS NULL AND chain NOT IN ('robinhood','elysium'))) "
+SCORE_DUE_SQL = ("watch>=0 AND (want_score=1 OR (watch=1 AND scored_at IS NULL AND chain NOT IN ('xlayer','elysium'))) "
                  "AND (scored_at IS NULL OR scored_at<?)")
 RESCORE_SECONDS = 7 * 86400
 PNL_DUE_SQL = "watch>=0 AND score IS NOT NULL AND COALESCE(pnl30_at, scored_at)<?"
@@ -237,7 +254,7 @@ SIGNAL_RULES = [
     "你标成捆绑／恶／机器人的钱包不算份量，只当警示；标「我」的、静音的完全排除",
     f"还拿着的钱包里有机器人会标警示；筛选打开「排除有机器人的信号」就不列（覆盘照样记）。机器人＝评分时查到 30 天买卖 {SIGNAL_BOT_TRADES:,} 笔以上，"
     f"或最近 3 天的动态里至少 {FLIP_MIN_TOKENS} 颗币买过又卖过、{FLIP_SHARE:.0%} 以上买进后不到 {FLIP_SECONDS} 秒就卖（秒卖，每 {FLIP_CACHE_SECONDS // 60} 分钟重算）",
-    "BSC、SOL 的交易来自 GMGN 聪明钱／KOL 动态和你的名单；RH 没有 GMGN 动态，只看你名单里的钱包（私人标签、BSC 名单同步过去的、RH 挖掘候选），每 10 分钟看一次谁有交易",
+    "交易来自 GMGN 聪明钱／KOL 动态（BSC、SOL、X Layer、Elysium 都有）和你的名单（私人标签、手动加的；0x 钱包每条 EVM 链都看），名单每 10 分钟看一次谁有交易。X Layer 的价格来自 GeckoTerminal，其他链来自 DexScreener",
 ]
 REVIEW_RULES = [
     f"背景每 2 分钟用固定条件记一次信号：{SIGNAL_LOG_WINDOW // 60} 分钟时间窗、单笔至少 ${SIGNAL_LOG_MIN_USD:,.0f}、只看发射台的币，跟你页面上选什么无关（包括市值上限：覆盘照样记，「信号当下市值」分组看得到）",
@@ -249,7 +266,7 @@ REVIEW_RULES = [
     f"模拟盈亏：每个信号固定买 $100、从起点价买进，照几种卖法算 24 小时内赚赔，每笔扣 {SIM_COST * 100:.0f}% 来回手续费（滑价没算）；只算满 24 小时的信号",
     *[f"卖法「{x['label']}」：{x['rule']}" for x in SELL_RULES],
     f"钱包排行：照选的卖法算跟这个钱包的模拟盈亏；样本少的往整体平均拉（每个钱包先当成多了 {WALLET_SHRINK} 笔平均的信号），至少 {WALLET_MIN_SIGNALS} 笔满 24 小时的才排；"
-    "只算信号当下还拿着的钱包，同一颗币只算第一次，同一个 0x 地址 BSC 和 RH 合在一起算",
+    "只算信号当下还拿着的钱包，同一颗币只算第一次，同一个 0x 地址在每条 EVM 链合在一起算",
     f"相关钱包合成一组：一起出现在至少 {RELATED_MIN_SHARED} 个信号、而且占信号比较少那个的 {RELATED_OVERLAP:.0%} 以上（同进同出），"
     f"或钱包库里有资金相关（直接转过钱，或同一个钱包给过两边钱；交易所、高频服务钱包、合约地址（交易路由等）、仿冒地址、灰尘转帐、给超过 {RELATED_FUNDER_MAX} 个钱包的都不算）；同一组同一颗币只算一次",
     "胜负只当辅助：先涨到 +30% 算胜、先跌到 −30% 算败、24 小时都没碰到算平；同一根 K 线两边都碰到，不知道哪个先，保守算败",
@@ -354,10 +371,6 @@ def connect() -> sqlite3.Connection:
             conn.execute("ALTER TABLE sm_mine_scans ADD COLUMN rule INTEGER DEFAULT 0")
             conn.execute("ALTER TABLE sm_mine_scans ADD COLUMN trap TEXT DEFAULT ''")
             conn.commit()
-        if not get_state(conn, "rh_mined_watch_v1", 0):
-            conn.execute("UPDATE sm_wallets SET watch=1 WHERE chain='robinhood' AND watch=0 AND sources LIKE '%\"mined\"%'")
-            set_state(conn, "rh_mined_watch_v1", now_ts())
-            conn.commit()
         if not get_state(conn, "signal_log_no_weak_v1", 0):
             conn.execute(f"DELETE FROM sm_signal_log WHERE strength NOT IN ({','.join('?' * len(SIGNAL_LOG_STRENGTHS))})", SIGNAL_LOG_STRENGTHS)
             set_state(conn, "signal_log_no_weak_v1", now_ts())
@@ -375,6 +388,9 @@ def connect() -> sqlite3.Connection:
             conn.execute("UPDATE sm_wallets SET pnl30_usd=json_extract(stats, '$.realized'), pnl30_at=scored_at "
                          "WHERE scored_at IS NOT NULL AND json_valid(stats) AND json_extract(stats, '$.realized') IS NOT NULL")
             conn.commit()
+        if not get_state(conn, "rh_retired_v1", 0):
+            _retire_robinhood(conn)
+            conn.commit()
         _schema_ready = True
     return conn
 
@@ -390,6 +406,16 @@ def _seed_mine_scans(conn: sqlite3.Connection) -> None:
             if isinstance(t, dict) and t.get("ca"):
                 conn.execute("INSERT OR IGNORE INTO sm_mine_scans (chain, ca, symbol, scanned_at, hits) VALUES (?,?,?,?,0)",
                              (chain, norm_addr(t["ca"]), str(t.get("symbol") or ""), int(last["at"])))
+
+
+def _retire_robinhood(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE TABLE IF NOT EXISTS sm_wallets_retired AS SELECT * FROM sm_wallets WHERE 0")
+    cols = ", ".join(f'"{r["name"]}"' for r in conn.execute("PRAGMA table_info(sm_wallets)"))
+    moved = conn.execute(f"INSERT INTO sm_wallets_retired ({cols}) SELECT {cols} FROM sm_wallets WHERE chain='robinhood'").rowcount
+    conn.execute("DELETE FROM sm_wallets WHERE chain='robinhood'")
+    conn.execute(f"INSERT OR IGNORE INTO sm_trades_archive ({TRADE_COLS}) SELECT {TRADE_COLS} FROM sm_trades WHERE chain='robinhood'")
+    trades = conn.execute("DELETE FROM sm_trades WHERE chain='robinhood'").rowcount
+    set_state(conn, "rh_retired_v1", {"at": now_ts(), "wallets": moved, "trades": trades})
 
 
 def db(fn: Callable[[sqlite3.Connection], Any]) -> Any:
@@ -414,6 +440,10 @@ def set_state(conn: sqlite3.Connection, key: str, value: Any) -> None:
 
 class RateLimited(RuntimeError):
     pass
+
+
+def unsupported_chain(exc: Exception) -> bool:
+    return str(exc).startswith("GMGN 错误") and bool(FEED_UNSUPPORTED.search(str(exc)))
 
 
 class Gmgn:
@@ -710,7 +740,10 @@ def activity_trade(chain: str, wallet: str, it: dict[str, Any]) -> dict[str, Any
 
 FEEDS = [("sol", "smartmoney", 20, 12, 90), ("bsc", "smartmoney", 45, 20, 150),
          ("sol", "kol", 75, 30, 180), ("bsc", "kol", 120, 45, 300),
+         ("xlayer", "smartmoney", 90, 30, 300), ("xlayer", "kol", 180, 60, 600),
          ("elysium", "smartmoney", 90, 30, 300), ("elysium", "kol", 180, 60, 600)]
+FEED_BACKOFF = 1800
+FEED_UNSUPPORTED = re.compile(r"chain|not support|unsupported|invalid param|bad request|不支持", re.I)
 
 
 class Tracker:
@@ -846,6 +879,8 @@ class Tracker:
             raise
         except RuntimeError as exc:
             feed["error"] = str(exc)
+            if unsupported_chain(exc):
+                feed["nextAt"] = time.time() + FEED_BACKOFF
             return
         rows = (data or {}).get("list") if isinstance(data, dict) else data
         trades = [t for t in (feed_trade(feed["chain"], feed["kind"], it) for it in rows or []) if t and t["tx"] and t["token"]]
@@ -900,6 +935,8 @@ class Tracker:
             sc["error"] = str(exc)
             if isinstance(exc, RateLimited):
                 raise
+            if unsupported_chain(exc):
+                sc["nextAt"], sc["offset"] = time.time() + FEED_BACKOFF, 0
             return
         rows = (data or {}).get("list") if isinstance(data, dict) else data
         counts = {norm_addr(r.get("wallet_address")): int(num(r.get("buy"))) + int(num(r.get("sell"))) for r in rows or []}
@@ -1640,6 +1677,9 @@ def refresh_prices() -> None:
 
 
 def fetch_dex_prices(chain: str, tokens: list[str]) -> None:
+    if chain in GECKO_CHAIN:
+        fetch_gecko_prices(chain, tokens)
+        return
     if chain not in DEX_CHAIN:
         return
     for i in range(0, len(tokens), 30):
@@ -1663,6 +1703,28 @@ def fetch_dex_prices(chain: str, tokens: list[str]) -> None:
             for ca, b in best.items():
                 if b["price"] > 0:
                     upsert_token(conn, chain, ca, price=b["price"], mcap=b["mcap"], liquidity=b["liq"], price_src="DexScreener", price_at=stamp)
+
+        db(write)
+
+
+def fetch_gecko_prices(chain: str, tokens: list[str]) -> None:
+    for i in range(0, len(tokens), 30):
+        chunk = tokens[i:i + 30]
+        url = (f"https://api.geckoterminal.com/api/v2/simple/networks/{GECKO_CHAIN[chain]}/token_price/{','.join(urllib.parse.quote(t, safe='') for t in chunk)}"
+               "?include_market_cap=true&mcap_fdv_fallback=true&include_total_reserve_in_usd=true")
+        request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                attrs = ((json.loads(response.read().decode("utf-8")).get("data") or {}).get("attributes") or {})
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, AttributeError):
+            continue
+        price, mcap, liq = (attrs.get(k) if isinstance(attrs.get(k), dict) else {} for k in ("token_prices", "market_cap_usd", "total_reserve_in_usd"))
+        stamp = now_ts()
+
+        def write(conn: sqlite3.Connection, price: dict[str, Any] = price, mcap: dict[str, Any] = mcap, liq: dict[str, Any] = liq) -> None:
+            for ca, p in price.items():
+                if num(p) > 0:
+                    upsert_token(conn, chain, norm_addr(ca), price=num(p), mcap=num(mcap.get(ca)), liquidity=num(liq.get(ca)), price_src="GeckoTerminal", price_at=stamp)
 
         db(write)
 
@@ -1933,9 +1995,7 @@ def promote_mined(chain: str) -> int:
                 sources = [s for s in loads(old["sources"], []) if s != "mined"]
                 conn.execute("UPDATE sm_wallets SET sources=?, mined='{}' WHERE chain=? AND address=?", (json.dumps(sources), chain, old["address"]))
         for r in rows:
-            prev = conn.execute("SELECT mined FROM sm_wallets WHERE chain=? AND address=?", (chain, r["address"])).fetchone()
-            auto = chain == "robinhood" and (prev is None or prev["mined"] in (None, "", "{}"))
-            upsert_wallet(conn, chain, r["address"], source="mined", want_score=True, watch=1 if auto else None)
+            upsert_wallet(conn, chain, r["address"], source="mined", want_score=True)
             conn.execute("UPDATE sm_wallets SET mined=? WHERE chain=? AND address=?",
                          (json.dumps({"hits": r["n"], "profit": round(r["p"] or 0, 2), "tokens": (r["s"] or "").split("、")[:8]}, ensure_ascii=False), chain, r["address"]))
         return len(rows)
@@ -2261,7 +2321,7 @@ PICK_GROUPS = [("new", "精选・验证期（看这组）"), ("old", "精选・�
 
 
 def _wallet_key(chain: str, address: str) -> str:
-    return ("evm:" if chain in EVM_CHAINS else f"{chain}:") + address
+    return ("evm:" if chain in EVM_CHAINS or chain in RETIRED_EVM else f"{chain}:") + address
 
 
 def review_snapshot(conn: sqlite3.Connection, now: int) -> dict[str, Any]:
@@ -2298,7 +2358,7 @@ def review_report(payload: dict[str, Any], tracker: Tracker | None) -> dict[str,
             "bots": _grouped(rows, lambda r: "some" if bot_n[r["id"]] else "none",
                              [("none", "还拿着的没有机器人"), ("some", "有机器人还拿着")], rule),
             "strength": _grouped(rows, lambda r: r["strength"], [("strong", "强"), ("medium", "中")], rule),
-            "chain": _grouped(rows, lambda r: r["chain"], [("bsc", "BSC"), ("sol", "SOL"), ("robinhood", "RH"), ("elysium", "Elysium")], rule),
+            "chain": _grouped(rows, lambda r: r["chain"], [("bsc", "BSC"), ("sol", "SOL"), ("xlayer", "X Layer"), ("elysium", "Elysium"), ("robinhood", "RH（已禁用）")], rule),
             "wallets": _grouped(rows, lambda r: str(min(r["strong_wallets"] or 0, 4)),
                                 [("1", "1 个"), ("2", "2 个"), ("3", "3 个"), ("4", "4 个以上")], rule),
             "mcap": _grouped(rows, _mcap_key, [(label, label) for _, _, label in MCAP_BUCKETS] + [("none", "不明")], rule),
@@ -2790,7 +2850,7 @@ def wallets_list(payload: dict[str, Any]) -> dict[str, Any]:
         in_bsc = {r["address"] for r in rows if r["chain"] == "bsc"} if not chain else set()
         out = []
         for r in rows:
-            if (r["chain"] in ("robinhood", "elysium") and r["address"] in in_bsc and r["scored_at"] is None and not r["last_trade_ts"]
+            if (r["chain"] in ("xlayer", "elysium") and r["address"] in in_bsc and r["scored_at"] is None and not r["last_trade_ts"]
                     and "mined" not in loads(r["sources"], [])):
                 continue
             b = wallet_brief(r["chain"], r["address"], r, labels.get(r["address"]))
@@ -3065,13 +3125,13 @@ def handle(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         chain = payload.get("chain") if payload.get("chain") in CHAINS else "bsc"
         source = payload.get("source") if payload.get("source") in MINE_SOURCES else "auto"
         if source == "pump" and chain not in PUMP_HOT_CHAIN and payload.get("all") is not True:
-            raise ValueError("pump.fun 没有 Elysium 的币：Elysium 请用「自动」或指定几颗币")
+            raise ValueError(f"pump.fun 没有 {CHAIN_SHORT[chain]} 的币：{CHAIN_SHORT[chain]} 请用「排行＋热门」或指定几颗币")
         cas = list(dict.fromkeys(norm_addr(x) for x in re.split(r"[\s,]+", str(payload.get("cas") or "")) if fits_chain(chain, norm_addr(x))))[:200]
         fomo = parse_fomo_holders(payload.get("fomoHolders")) if source == "fomo" else {}
         if payload.get("all") is True and (source == "fomo" or not cas):
             jobs = mine_jobs(chain, source, payload.get("tokens"))
             if not jobs:
-                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL、RH、Elysium 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
+                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
             return t.start_mine(jobs[0][0], jobs[0][1], source, jobs[0][2], jobs=jobs, **({"fomo": fomo} if fomo else {}))
         if source == "fomo" and not cas:
             raise ValueError(f"没有 {CHAIN_SHORT.get(chain, chain.upper())} 的 FOMO 热门：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")

@@ -1,6 +1,6 @@
 # Wallet Scout
 
-本地运行的 meme 币钱包研究台，支持 BSC、Solana、Robinhood Chain 和 Elysium。
+本地运行的 meme 币钱包研究台，支持 BSC、Solana、X Layer 和 Elysium。
 贴上钱包地址或合约地址（CA），就能看到谁早期买进、谁跟谁有资金关联、谁真的赚到钱。
 可以建立自己的钱包库、实时跟踪聪明钱，也能在 GMGN、DeBot、Ave 的代币页面上看到自己的标签。
 
@@ -83,7 +83,7 @@
 
 - 数据库、封存和日志都在 `data/`（git 会忽略）。
 - API Key 存在 `data/private/`。Windows 上会用你的 Windows 账户加密（DPAPI）；其他系统是明文文件，请保管好这个文件夹。
-- 服务器只会调用查询需要的公开接口（GMGN、DexScreener、Binance Web3、pump.fun、FOMO、公开 RPC 节点和区块浏览器），不会把资料送到别的地方。
+- 服务器只会调用查询需要的公开接口（GMGN、DexScreener、GeckoTerminal、Binance Web3、OKX 公开行情、pump.fun、FOMO、公开 RPC 节点和区块浏览器），不会把资料送到别的地方。
 
 ## 测试
 
