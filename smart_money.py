@@ -84,8 +84,8 @@ MINE_SKIP_SECONDS = 86400
 MINE_MANUAL_MAX = cfg('MINE_MANUAL_MAX', 30)
 MINE_MIN_ATH = cfg('MINE_MIN_ATH', 500000)
 PUMP_HOT_URL = "https://frontend-api-v3.pump.fun/coins/boards/trending"
-PUMP_HOT_CAIP = {"bsc": "eip155:56", "sol": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}
-PUMP_HOT_CHAIN = {"bsc": "bsc", "sol": "solana"}
+PUMP_HOT_CAIP = {"bsc": "eip155:56", "xlayer": "eip155:196", "sol": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"}
+PUMP_HOT_CHAIN = {"bsc": "bsc", "sol": "solana", "xlayer": "xlayer"}
 MINE_SOURCES = ("auto", "pump", "fomo")
 MINE_RULE = 2
 MINE_RECHECK = 15
@@ -395,6 +395,10 @@ def connect() -> sqlite3.Connection:
             conn.commit()
         if not get_state(conn, "rh_retired_v1", 0):
             _retire_robinhood(conn)
+            conn.commit()
+        if not get_state(conn, "evm_kind_xlayer_v1", 0):
+            conn.execute("UPDATE sm_evm_kind SET checked_at=0 WHERE kind!='fomo'")
+            set_state(conn, "evm_kind_xlayer_v1", {"at": now_ts()})
             conn.commit()
         _schema_ready = True
     return conn
@@ -3011,7 +3015,8 @@ def wallets_list(payload: dict[str, Any]) -> dict[str, Any]:
 
 FOMO_7702_DELEGATES = frozenset({"0xe6cae83bde06e4c305530e199d7217f42808555b"})
 BSC_CODE_RPCS = ("https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org", "https://rpc.48.club")
-RH_CODE_RPCS = ("https://robinhood-rpc.publicnode.com", "https://rpc.mainnet.chain.robinhood.com")
+XLAYER_CODE_RPCS = ("https://rpc.xlayer.tech", "https://xlayerrpc.okx.com")
+XLAYER_CODE_BATCH = 10
 EVM_KIND_RULE_AT = 0
 EVM_KIND_TTL = 7 * 86400
 EVM_KIND_BATCH = 25
@@ -3027,6 +3032,13 @@ def evm_code_kind(code: Any) -> tuple[str, str]:
 
 def bsc_codes(addresses: list[str]) -> dict[str, str]:
     return chain_codes(addresses, BSC_CODE_RPCS, "BSC")
+
+
+def xlayer_codes(addresses: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for i in range(0, len(addresses), XLAYER_CODE_BATCH):
+        out.update(chain_codes(addresses[i:i + XLAYER_CODE_BATCH], XLAYER_CODE_RPCS, "X Layer"))
+    return out
 
 
 def chain_codes(addresses: list[str], rpcs: tuple[str, ...], name: str) -> dict[str, str]:
@@ -3076,9 +3088,9 @@ def evm_kinds(addresses: list[str]) -> dict[str, str]:
     for i in range(0, len(todo), EVM_KIND_BATCH):
         part = todo[i:i + EVM_KIND_BATCH]
         got: list[dict[str, str] | None] = []
-        for rpcs, name in ((BSC_CODE_RPCS, "BSC"), (RH_CODE_RPCS, "RH")):
+        for ask in (bsc_codes, xlayer_codes):
             try:
-                got.append(chain_codes(part, rpcs, name))
+                got.append(ask(part))
             except RuntimeError:
                 got.append(None)
         if all(g is None for g in got):
@@ -3086,6 +3098,8 @@ def evm_kinds(addresses: list[str]) -> dict[str, str]:
         for a in part:
             found = [evm_code_kind(g[a]) for g in got if g is not None and a in g]
             kind, delegate = merge_code_kinds(found)
+            if kind != "fomo" and cached.get(a, ("",))[0] == "fomo":
+                kind, delegate = "fomo", ""
             if kind != "fomo" and any(g is None for g in got):
                 continue
             kinds[a] = kind
@@ -3263,7 +3277,7 @@ def handle(path: str, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("all") is True and (source == "fomo" or not cas):
             jobs = mine_jobs(chain, source, payload.get("tokens"))
             if not jobs:
-                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
+                raise ValueError("粘贴的 FOMO 热门里没有 BSC、SOL、X Layer 的币：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")
             return t.start_mine(jobs[0][0], jobs[0][1], source, jobs[0][2], jobs=jobs, **({"fomo": fomo} if fomo else {}))
         if source == "fomo" and not cas:
             raise ValueError(f"没有 {CHAIN_SHORT.get(chain, chain.upper())} 的 FOMO 热门：先在 FOMO 页左边打开「代币 → 热门」按书签，再回来粘贴")

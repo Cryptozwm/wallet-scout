@@ -20,7 +20,9 @@ os.environ["WALLET_SCOUT_CONFIG"] = str(Path(TMP.name) / "config.json")
 Path(os.environ["WALLET_SCOUT_CONFIG"]).write_text(json.dumps({"GRADE_FLOORS": {"S": 90}, "SIGNAL": {"strongUsd": 1500}}), encoding="utf-8")
 sys.path.insert(0, str(ROOT))
 
+import fomo_board as fb  # noqa: E402
 import oss_config  # noqa: E402
+import platform_match as pm  # noqa: E402
 import smart_money as sm  # noqa: E402
 import wallet_library as wl  # noqa: E402
 
@@ -85,6 +87,53 @@ class XLayerTest(unittest.TestCase):
             return (one("SELECT COUNT(*) FROM sm_wallets WHERE chain='robinhood'"), one("SELECT COUNT(*) FROM sm_wallets_retired WHERE chain='robinhood'"),
                     one("SELECT COUNT(*) FROM sm_trades WHERE chain='robinhood'"), one("SELECT COUNT(*) FROM sm_trades_archive WHERE chain='robinhood'"))
         self.assertEqual(sm.db(work), (0, 1, 0, 1))
+
+
+class XLayerPlatformTest(unittest.TestCase):
+    CA = addr(0xCA)
+
+    def test_pump_hot_reads_the_xlayer_board(self):
+        board = {"serverTs": time.time() * 1000, "entries": [{"m": self.CA, "t": "CAT", "ath": 400000, "age": 60}, {"m": "So11111111111111111111111111111111111111112", "t": "SOL"}]}
+        with mock.patch.object(sm, "_pump_hot_direct", return_value=board) as direct:
+            tokens = sm.pump_hot("xlayer")
+        direct.assert_called_once_with("xlayer")
+        self.assertEqual([t["ca"] for t in tokens], [self.CA])
+        self.assertEqual(sm.PUMP_HOT_CAIP["xlayer"], "eip155:196")
+
+    def test_mining_queue(self):
+        self.assertEqual([j[0] for j in sm.mine_jobs("xlayer", "pump", None)], ["xlayer", "bsc", "sol"])
+        self.assertEqual(sm.mine_jobs("bsc", "fomo", [{"chain": "xlayer", "ca": self.CA, "symbol": "CAT"}]), [("xlayer", [self.CA], {self.CA: "CAT"})])
+
+    def test_fomo_board_keeps_xlayer_holdings(self):
+        people = fb.parse_board({"kind": "fomo-board", "users": [{"h": "alice", "hold": [[self.CA, 196, 1234.5]], "ranks": {"24h": 1}}]})
+        self.assertEqual(people[0]["evm"][0][0], "xlayer")
+
+    def test_names_match_by_amount(self):
+        holders = [{"address": addr(0xB00 + i), "amount_cur": 9000.25 - i * 1000} for i in range(5)]
+        now = time.time() * 1000
+        with mock.patch.object(pm, "gmgn_holders", return_value=holders):
+            out = pm.match({"ca": self.CA, "chain": "xlayer",
+                            "fomoList": {"ca": self.CA, "networkId": 196, "at": now, "total": 1, "holders": [{"handle": "alice", "amount": 9000.25}]},
+                            "pumpList": {"ca": self.CA, "at": now, "positions": [{"userName": "bob", "amountHeld": 8000.25, "walletAddress": "x"}]}})
+        rows = {r["address"]: r for r in out["rows"]}
+        self.assertEqual(rows[addr(0xB00)]["fomoHandle"], "alice")
+        self.assertEqual(rows[addr(0xB01)]["pumpName"], "bob")
+
+    def test_wallet_type_asks_xlayer_in_small_batches(self):
+        fomo, old, plain = addr(0xF0), addr(0xF1), [addr(0xE00 + i) for i in range(22)]
+        sizes = []
+
+        def codes(addresses, rpcs, name):
+            if name == "X Layer":
+                sizes.append(len(addresses))
+            return {a: "fomo" if a == fomo and name == "X Layer" else "eoa" for a in addresses}
+
+        sm.db(lambda conn: conn.execute("INSERT OR REPLACE INTO sm_evm_kind (address, kind, delegate, checked_at) VALUES (?, 'fomo', '', 0)", (old,)))
+        with mock.patch.object(sm, "chain_codes", side_effect=codes), mock.patch.object(sm, "evm_code_kind", side_effect=lambda code: (code, "")):
+            kinds = sm.evm_kinds([fomo, old, *plain])
+        self.assertEqual((kinds[fomo], kinds[old], kinds[plain[0]]), ("fomo", "fomo", "eoa"))
+        self.assertEqual(sum(sizes), 24)
+        self.assertLessEqual(max(sizes), 10)
 
 
 class ScoreTest(unittest.TestCase):

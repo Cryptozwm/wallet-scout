@@ -735,11 +735,11 @@ function fomoHotGrab() {
       if (!panel) return alert("清单还没加载，等一下再按");
       const on = tabs.find((b) => b.getAttribute("aria-selected") === "true" || b.dataset.state === "active" || b.classList.contains("bg-bg-tertiary-solid"));
       const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-      const chainOf = { bnb: "bsc", solana: "sol" };
+      const chainOf = { bnb: "bsc", solana: "sol", xlayer: "xlayer" };
       const seen = new Map();
       const grab = () => {
         for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|xlayer)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
           if (!m) continue;
           const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
           if (seen.has(m[1] + ca)) continue;
@@ -762,7 +762,7 @@ function fomoHotGrab() {
       const tab = on ? on.textContent.trim() : "";
       const n = (c) => tokens.filter((t) => t.chain === c).length;
       const text = JSON.stringify({ kind: "fomo-hot", v: 1, at: Date.now(), tab, tokens });
-      const msg = `FOMO「${tab || "代币清单"}」${tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}（只有链、CA 和币名）`;
+      const msg = `FOMO「${tab || "代币清单"}」${tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、X Layer ${n("xlayer")}（只有链、CA 和币名）`;
       try {
         await navigator.clipboard.writeText(text);
         alert(`已拷贝 ${msg}。回挖掘页按「从剪贴板粘贴」或 Ctrl+V`);
@@ -779,7 +779,7 @@ function parseFomoHot(text) {
   try { o = JSON.parse(text); } catch { return null; }
   if (o && o.kind === "wi-fomo") o = o.hot;
   if (!o || o.kind !== "fomo-hot" || !Array.isArray(o.tokens)) return null;
-  const ok = { bsc: /^0x[0-9a-f]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
+  const ok = { bsc: /^0x[0-9a-f]{40}$/, xlayer: /^0x[0-9a-f]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
   const tokens = o.tokens.filter((t) => t && ok[t.chain]?.test(String(t.ca)))
     .map((t) => ({ chain: t.chain, ca: String(t.ca), symbol: String(t.symbol || "").slice(0, 40) }));
   const holders = {};
@@ -824,7 +824,7 @@ function fomoBoardOf(text) {
 }
 
 const FOMO_BOARD_STATUS_TEXT = { new: "新绑", same: "已有", renamed: "改名" };
-const FOMO_BOARD_CHAIN = { Solana: "SOL", BSC: "BSC", Robinhood: "RH" };
+const FOMO_BOARD_CHAIN = { Solana: "SOL", BSC: "BSC", "X Layer": "X Layer", Robinhood: "RH" };
 function fomoBoardBoundText(job) {
   const rows = job.rows || [];
   if (rows.length < (job.bound || 0)) return `绑到 ${job.bound} 个地址`;
@@ -840,16 +840,16 @@ function renderFomoBoard(job) {
   const why = list(job.why);
   const ev = job.evm || {};
   const evmOn = job.withEvm != null;
-  const head = `${stamp(job.startedAt)} 送去绑名字的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC 持仓）` : "）");
+  const head = `${stamp(job.startedAt)} 送去绑名字的 FOMO 排行榜 ${job.total} 人（${job.withSol} 人有 SOL 持仓` + (evmOn ? `、${job.withEvm} 人有 BSC／X Layer 持仓）` : "）");
   const evmText = !evmOn || !job.withEvm ? ""
-    : `BSC：${ev.known ? `${ev.known} 人已经有 BSC 名字不再查，` : ""}要比的 ${ev.users || 0} 人，`
+    : `BSC／X Layer：${ev.known ? `${ev.known} 人已经有 0x 地址的名字不再查，` : ""}要比的 ${ev.users || 0} 人，`
       + `用 GMGN 前 100 持有人比数量查了 ${ev.done || 0}/${ev.tokens || 0} 颗币` + (ev.skipped ? `（还有 ${ev.skipped} 颗排在后面没查）` : "")
       + (ev.failed ? `、${ev.failed} 颗查找失败` : "") + (list(job.evmWhy) ? `；没绑的：${list(job.evmWhy)}` : "") + (ev.error ? `；停下：${ev.error}` : "") + "。";
   $("fomo-board-status").textContent = job.running && job.phase === "evm"
-    ? `${head}：SOL 绑好 ${job.solBound || 0} 人；BSC 用 GMGN 前 100 持有人比数量中 ${ev.done || 0}/${ev.tokens || 0} 颗币（一颗约 13 秒，跟收集共用 GMGN 额度，这页可以先做别的）…`
+    ? `${head}：SOL 绑好 ${job.solBound || 0} 人；BSC／X Layer 用 GMGN 前 100 持有人比数量中 ${ev.done || 0}/${ev.tokens || 0} 颗币（一颗约 13 秒，跟收集共用 GMGN 额度，这页可以先做别的）…`
     : job.running
     ? `${head}：反查 SOL 持仓地址中 ${job.done}/${job.total}（已问 Solana 节点 ${job.rpc || 0} 次，这页可以先做别的）…`
-    : `${head}：${fomoBoardBoundText(job)}（` + (evmOn ? `SOL ${job.solBound || 0}、BSC ${job.evmBound || 0}；` : "")
+    : `${head}：${fomoBoardBoundText(job)}（` + (evmOn ? `SOL ${job.solBound || 0}、BSC／X Layer ${job.evmBound || 0}；` : "")
       + `新绑 ${job.added}、已有 ${job.same}、改名 ${job.renamedCount}；`
       + (job.libAdded != null ? `新加进钱包库 ${job.libAdded} 个、本来就在库里 ${job.inLibrary} 个）。` : `其中 ${job.inLibrary} 个地址在钱包库里）。`)
       + (why ? `SOL 没绑的：${why}。` : "") + (evmOn ? evmText : (job.noSol ? `没有 SOL 持仓的 ${job.noSol} 人这版不绑。` : ""))
@@ -876,7 +876,7 @@ async function pollFomoBoard() {
   try { r = await api("/api/fomo/board-status"); } catch { return; }
   renderFomoBoard(r.job);
   if (r.job && r.job.running) fomoBoardTimer = setTimeout(pollFomoBoard, 2000);
-  else if (r.job && r.job.finishedAt && Date.now() / 1000 - r.job.finishedAt < 5) toast(`FOMO 排行榜绑定完成：${fomoBoardBoundText(r.job)}` + (r.job.withEvm != null ? `（SOL ${r.job.solBound || 0}、BSC ${r.job.evmBound || 0}）` : ""));
+  else if (r.job && r.job.finishedAt && Date.now() / 1000 - r.job.finishedAt < 5) toast(`FOMO 排行榜绑定完成：${fomoBoardBoundText(r.job)}` + (r.job.withEvm != null ? `（SOL ${r.job.solBound || 0}、BSC／X Layer ${r.job.evmBound || 0}）` : ""));
 }
 
 async function applyFomoBoard(text) {
@@ -1003,7 +1003,7 @@ function fomoHotFor(chain) { return (state.fomoHot?.tokens || []).filter((t) => 
 
 function mineOrder(tokens) {
   return [state.mineChain, ...["bsc", "sol", "xlayer", "elysium"].filter((c) => c !== state.mineChain)]
-    .filter((c) => !(state.mineSrc === "pump" && !["bsc", "sol"].includes(c)))
+    .filter((c) => !(state.mineSrc === "pump" && !["bsc", "sol", "xlayer"].includes(c)))
     .filter((c) => !tokens || tokens.some((t) => t.chain === c)).map(chainName).join(" → ");
 }
 
@@ -1029,7 +1029,7 @@ function renderFomoHot() {
     : state.mineNamesOk ? `其中 ${nh} 颗带 FOMO 持有人，挖的时候顺便对名字。` : `其中 ${nh} 颗带 FOMO 持有人，要等服务器重启成新版才会拿来对名字。`)
     : hot.v >= 2 || viaExt ? "" : "这份是旧版「热门」书签抓的、没有 FOMO 持有人：把下面的「热门」重新拖到书签列，之后按会顺便抓持有人、挖的时候对名字。";
   const names = list.slice(0, 8).map((t) => t.symbol || `${t.ca.slice(0, 6)}…`).join("、");
-  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} ${hot.via === "ext" ? "插件抓的" : "粘贴的"} FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}。`
+  $("fomo-hot-status").textContent = `${stamp(hot.at / 1000)} ${hot.via === "ext" ? "插件抓的" : "粘贴的"} FOMO「${hot.tab || "热门"}」${hot.tokens.length} 颗：BSC ${n("bsc")}、SOL ${n("sol")}、X Layer ${n("xlayer")}。`
     + (regrab ? "" : state.mineAll && state.mineAllOk ? `按「开始挖掘」会照 ${mineOrder(hot.tokens)} 依序把 ${hot.tokens.length} 颗都挖完，24 小时内扫过的会跳过。`
       : list.length ? `按「开始挖掘」会挖 ${chainName(state.mineChain)} 的 ${list.length} 颗（${names}${list.length > 8 ? " …" : ""}），24 小时内扫过的会跳过。` : `里面没有 ${chainName(state.mineChain)} 的币，换一条链。`)
     + stale + who;

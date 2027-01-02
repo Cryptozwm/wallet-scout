@@ -72,15 +72,15 @@ function fomoGrab(want) {
     const out = { kind: "wi-fomo", v: 1, at: Date.now() };
     const notes = [];
     const holders = async () => {
-      const m = location.pathname.match(/\/tokens\/(bnb|robinhood|solana)\/([0-9a-zA-Z]{32,44})(?:\/|$)/);
+      const m = location.pathname.match(/\/tokens\/(bnb|xlayer|robinhood|solana)\/([0-9a-zA-Z]{32,44})(?:\/|$)/);
       const sol = !!m && m[1] === "solana";
       if (!m || !(sol ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ : /^0x[0-9a-fA-F]{40}$/).test(m[2])) return;
-      const nid = { bnb: 56, robinhood: 4663, solana: 1399811149 }[m[1]];
+      const nid = { bnb: 56, xlayer: 196, robinhood: 4663, solana: 1399811149 }[m[1]];
       const ca = m[2];
       const t = JSON.parse(localStorage.getItem("privy:token") || "null");
       if (!t) { notes.push("持有人：没登录 FOMO，抓不到"); return; }
       const r = await fetch("https://prod-api.fomo.family/hodlers/top?tokens=" + encodeURIComponent(JSON.stringify([{ address: ca, networkId: nid }])), {
-        headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
+        headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
       const j = await r.json();
       const d = (j.responseObject || [])[0] || {};
       const h = d.topHolders || [];
@@ -91,7 +91,7 @@ function fomoGrab(want) {
     const hotHolders = async (tokens) => {
       const tk = JSON.parse(localStorage.getItem("privy:token") || "null");
       if (!tk) { notes.push("持有人：没登录 FOMO，这次只抓清单"); return; }
-      const nids = { bsc: 56, sol: 1399811149, robinhood: 4663 };
+      const nids = { bsc: 56, sol: 1399811149, xlayer: 196, robinhood: 4663 };
       const box = document.createElement("div");
       box.style.cssText = "position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:340px;padding:10px 14px;border-radius:8px;"
         + "background:#16191d;color:#e8eaed;font:13px/1.55 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)";
@@ -107,7 +107,7 @@ function fomoGrab(want) {
         let r;
         try {
           r = await fetch("https://prod-api.fomo.family/hodlers/top?tokens=" + encodeURIComponent(JSON.stringify([{ address: x.raw || x.ca, networkId: nid }])), {
-            headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + tk } });
+            headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + tk } });
         } catch (e) { continue; }
         if (r.status === 429 || r.status === 401 || r.status === 403) { why = "FOMO 回 HTTP " + r.status + "，抓到第 " + i + " 颗先停"; break; }
         if (!r.ok) continue;
@@ -131,11 +131,11 @@ function fomoGrab(want) {
       if (!panel) return;
       const on = tabs.find((b) => b.getAttribute("aria-selected") === "true" || b.dataset.state === "active" || b.classList.contains("bg-bg-tertiary-solid"));
       const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-      const chainOf = { bnb: "bsc", solana: "sol" };
+      const chainOf = { bnb: "bsc", solana: "sol", xlayer: "xlayer" };
       const seen = new Map();
       const grab = () => {
         for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+          const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|xlayer)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
           if (!m) continue;
           const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
           if (seen.has(m[1] + ca)) continue;
@@ -185,7 +185,7 @@ function fomoGrab(want) {
           let r;
           try {
             r = await fetch("https://prod-api.fomo.family/v2/leaderboard/" + p + "?tradeType=" + encodeURIComponent(tt), {
-              headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + tk } });
+              headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + tk } });
           } catch (e) { skipped.push(label + " 连不上"); continue; }
           if (r.status === 429 || r.status === 401 || r.status === 403) { why = "FOMO 回 HTTP " + r.status; break; }
           if (!r.ok) { skipped.push(label + " HTTP " + r.status); continue; }
@@ -355,7 +355,7 @@ function fomoGrab(want) {
         for (const u of cands) {
           if (probe.tried.length) await sleep(500);
           let r, j = null;
-          try { r = await fetch(u, { headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,4663,5042,8453,1399811149", ...(tk ? { Authorization: "Bearer " + tk } : {}) } }); }
+          try { r = await fetch(u, { headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,196,4663,5042,8453,1399811149", ...(tk ? { Authorization: "Bearer " + tk } : {}) } }); }
           catch (e) { probe.tried.push({ path: short(u), error: String(e.message).slice(0, 80) }); continue; }
           try { j = await r.json(); } catch (e) {  }
           const best = bestOf(j);

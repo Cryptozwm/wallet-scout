@@ -354,7 +354,7 @@ async function pumpGrab(msg) {
 }
 
 const FOMO_TABS = ["https://fomo.family/*", "https://www.fomo.family/*"];
-const FOMO_NET = { bsc: { slug: "bnb", nid: 56 }, sol: { slug: "solana", nid: 1399811149 }, robinhood: { slug: "robinhood", nid: 4663 } };
+const FOMO_NET = { bsc: { slug: "bnb", nid: 56 }, sol: { slug: "solana", nid: 1399811149 }, xlayer: { slug: "xlayer", nid: 196 }, robinhood: { slug: "robinhood", nid: 4663 } };
 async function fomoFetchInPage(ca, nid) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const token = () => {
@@ -374,7 +374,7 @@ async function fomoFetchInPage(ca, nid) {
     let r;
     try {
       r = await fetch("https://prod-api.fomo.family/hodlers/top?tokens=" + encodeURIComponent(JSON.stringify([{ address: ca, networkId: nid }])), {
-        headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
+        headers: { Accept: "application/json", "X-Supported-Chains": nid === 56 ? "solana,base,bnb" : "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
     } catch (_) { if (k < 2) continue; return { ok: false, error: "连不上 FOMO" }; }
     if (r.status === 401) { if (k < 2) continue; return { ok: false, login: true }; }
     if (r.status === 403) return { ok: false, refused: true };
@@ -391,7 +391,7 @@ async function fomoFetchInPage(ca, nid) {
 async function fomoGrabBg(msg) {
   const ca = String(msg.ca || "").trim();
   const net = FOMO_NET[String(msg.chain || "")];
-  if (!net) throw new Error("FOMO 只有 BSC、Solana、Robinhood 的币");
+  if (!net) throw new Error("只能抓 BSC、Solana、X Layer、Robinhood 的 FOMO 名字");
   if (!(net.nid === 1399811149 ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ : /^0x[0-9a-fA-F]{40}$/).test(ca)) throw new Error("CA 格式不对");
   const tabs = await chrome.tabs.query({ url: FOMO_TABS }).catch(() => []);
   const same = (u) => String(u || "").toLowerCase().includes(`/tokens/${net.slug}/${ca.toLowerCase()}`);
@@ -447,7 +447,7 @@ async function fomoBoardInPage() {
       if (!t) { r = { status: 401 }; continue; }
       try {
         r = await fetch(`https://prod-api.fomo.family/v2/leaderboard${p === "all" ? "" : `/${p}`}?tradeType=spot`, {
-          headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
+          headers: { Accept: "application/json", "X-Supported-Chains": "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
       } catch (_) { r = null; continue; }
       if (r.status !== 401) break;
     }
@@ -578,11 +578,11 @@ async function fomoHotListInPage() {
     const panel = panelOf(ts.find((b) => HOT.includes(T(b))) || ts[0]);
     if (!panel) return { ok: false, error: "FOMO 左边的代币清单是空的" };
     const scroller = [...panel.querySelectorAll("*")].find((x) => x.scrollHeight > x.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(x).overflowY));
-    const chainOf = { bnb: "bsc", solana: "sol" };
+    const chainOf = { bnb: "bsc", solana: "sol", xlayer: "xlayer" };
     const got = new Map();
     const grab = () => {
       for (const a of panel.querySelectorAll('a[href*="/tokens/"]')) {
-        const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
+        const m = (a.getAttribute("href") || "").match(/\/tokens\/(bnb|solana|xlayer)\/([0-9a-zA-Z]{32,44})(?:[/?#]|$)/);
         if (!m) continue;
         const ca = m[1] === "solana" ? m[2] : m[2].toLowerCase();
         if (got.has(m[1] + ca)) continue;
@@ -617,7 +617,7 @@ async function fomoHotHoldersInPage(list, from, total) {
       return t;
     } catch (_) { return null; }
   };
-  const nids = { bsc: 56, sol: 1399811149, robinhood: 4663 };
+  const nids = { bsc: 56, sol: 1399811149, xlayer: 196, robinhood: 4663 };
   let box = document.getElementById("wl-ext-hot-box");
   if (!box) {
     box = document.createElement("div");
@@ -640,7 +640,7 @@ async function fomoHotHoldersInPage(list, from, total) {
         if (!t) { r = { status: 401 }; continue; }
         try {
           r = await fetch("https://prod-api.fomo.family/hodlers/top?tokens=" + encodeURIComponent(JSON.stringify([{ address: x.raw || x.ca, networkId: nids[x.chain] }])), {
-            headers: { Accept: "application/json", "X-Supported-Chains": nids[x.chain] === 56 ? "solana,base,bnb" : "1,56,143,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
+            headers: { Accept: "application/json", "X-Supported-Chains": nids[x.chain] === 56 ? "solana,base,bnb" : "1,56,143,196,4663,5042,8453,1399811149", Authorization: "Bearer " + t } });
         } catch (_) { r = null; break; }
         if (r.status !== 401) break;
       }
@@ -735,7 +735,7 @@ ensurePumpAlarm();
 chrome.runtime.onInstalled.addListener(ensurePumpAlarm);
 chrome.runtime.onStartup.addListener(ensurePumpAlarm);
 async function pumpHotInPage(chains, query) {
-  const CAIP = { solana: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", bsc: "eip155:56", robinhood: "eip155:4663" };
+  const CAIP = { solana: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", bsc: "eip155:56", xlayer: "eip155:196", robinhood: "eip155:4663" };
   const q = query || {};
   const boards = {};
   for (const chain of chains) {

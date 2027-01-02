@@ -137,7 +137,7 @@ GeckoTerminal 的免费额度由同一个网络共用，查太频繁会被限流
 
 ## 平台用户（FOMO／pump.fun 名字）
 
-FOMO 和 pump.fun 会挡服务器直接存取，所以名字要通过你自己的浏览器读。
+FOMO 和 pump.fun 会挡服务器直接存取，所以名字要通过你自己的浏览器读。BSC、Solana、X Layer 的币都能比对（Elysium 还没接）。
 
 **FOMO**（这个浏览器要登录 FOMO）：
 
@@ -276,16 +276,16 @@ WBTC 这类包装币和 NVDAx 这类代币化股票不算土狗，不会列成�
 - **排行＋热门**：扫 GMGN 上最近冲上高市值的币、pump.fun 热门和你查过的币。24 小时内扫过的会跳过，所以每轮都是新的一批。
 - **pump.fun 热门**：只扫 pump.fun 热门。服务器会直接读 pump.fun 热门榜；读不到时才改由装了扩展的 Chrome 代读（借 pump.fun 页面读，没开 pump.fun 就在背景开一页，读完关掉），这时挖掘最多等 90 秒。
 - **FOMO 热门**：扫你从 FOMO 带回来的币。打开任何一颗币的 FOMO 页，在左边打开热门清单，按书签栏的「热门」，回来按 **从剪贴板粘贴**（或直接按 Ctrl+V）。
-- **全部链一起挖**：BSC、Solana、X Layer、Elysium 一起挖（pump.fun 热门和 FOMO 热门只有 BSC、Solana 的币）。
+- **全部链一起挖**：BSC、Solana、X Layer、Elysium 一起挖（pump.fun 热门和 FOMO 热门是 BSC、Solana、X Layer，没有 Elysium）。
 - **改成指定几颗币**：自己贴最多 40 个 CA。
 
 **绑 FOMO 排行榜的名字**（这个浏览器要登录 FOMO）：在 FOMO 左边点「排行榜」，按书签栏的「热门」，回挖掘区一样按 **从剪贴板粘贴**（或 Ctrl+V）。书签会读 24 小时、7 天、30 天、全部四个榜，Wallet Scout 再用每个人的前三大持仓找出他的持仓地址，绑成他的 FOMO 名字，绑到的地址直接加进钱包库：
 
 - Solana：在链上用持仓数量反查，几分钟。
-- BSC：拿 GMGN 这颗币的前 100 持有人比数量，一颗币十几秒、一批最多 60 颗，比较久，页面开着就好。这部分要有 GMGN Key，而且启动时没有加 `--no-smart-money`。
+- BSC、X Layer：拿 GMGN 这颗币的前 100 持有人比数量，一颗币十几秒、一批最多 60 颗，比较久，页面开着就好。这部分要有 GMGN Key，而且启动时没有加 `--no-smart-money`。
 - 对不到的会写原因（例如刚交易过数量变了、不在前 100 持有人、两个地址数量一样）。同一个人两笔持仓指到不同地址就不绑。每次绑定都记在 `data/logs/fomo-board.jsonl`。
 
-属于 FOMO App 用户的钱包会标 **FOMO 钱包**（Wallet Scout 认得出 FOMO 在 BSC 上的钱包合约）。这个标签只说明是 FOMO 用户，没有名字；要名字，到这个钱包还拿着的那颗币的 FOMO 页按「持币」书签。
+属于 FOMO App 用户的钱包会标 **FOMO 钱包**（Wallet Scout 会查 BSC 和 X Layer，认出 FOMO 的钱包合约）。这个标签只说明是 FOMO 用户，没有名字；要名字，到这个钱包还拿着的那颗币的 FOMO 页按「持币」书签。
 
 按 **开始挖掘**。页面上的 **挖掘怎么运作** 有完整规则，门槛是 `config.json` 里 `MINE_` 开头的设置。
 
@@ -349,6 +349,7 @@ WBTC 这类包装币和 NVDAx 这类代币化股票不算土狗，不会列成�
 - **在 pump.fun 页按书签出现「Client not allowed」**：pump.fun 不让网站以外的程序读这份资料。按「持币」出现的，改用扩展的 **抓名字**（读页面上的表格）；按「盈利」出现的，表示 pump.fun 又关了一个接口，重按书签也没用，等 Wallet Scout 更新。
 - **找上游说 GMGN 认证失败或要私钥**：照 [GMGN API Key](#gmgn-api-key) 把 `GMGN_PRIVATE_KEY` 写进 `~/.config/gmgn/.env`，重启服务器再试。
 - **pump.fun 热门读不到**：服务器直接读不到时会改由扩展代读，确认 Chrome 开着、扩展是最新版、面板 **测试连接** 成功。要过人机验证时，扩展会把 pump.fun 那页切到前面，验证完再挖一次。还是不行就改用 **排行＋热门** 或 **FOMO 热门**。
+- **书签或扩展说 X Layer 的币不能用**：X Layer 的 FOMO、pump.fun 支持是后来加的。把 **持币**、**热门** 重新拖到书签栏、删掉旧的；扩展要 0.3.3 以上（到 Chrome 扩展程序页重新加载）。
 - **X Layer 挖不到候选**：X Layer 上冲到高市值的币还不多，同一个钱包要在好几颗币都早进场又赚钱才算候选。纪录会累积，隔几天再挖。
 - **以前有 Robinhood Chain，现在找不到**：新版改支持 X Layer，Robinhood Chain 不再收集、挖掘或评分。旧资料没有删：钱包库里的钱包照样看得到，追踪名单移到数据库的 `sm_wallets_retired`，还没过期的交易移到 `sm_trades_archive`。第一次用新版启动时会自动搬，更新前想留一份就先备份 `data/`。
 - **扩展什么都没显示**：确认服务器在运行，面板里的 **测试连接** 成功。

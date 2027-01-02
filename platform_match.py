@@ -3,9 +3,9 @@ import json, time, urllib.parse, urllib.request, urllib.error
 from typing import Any
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
-FOMO_NETWORK = {"bsc": 56, "sol": 1399811149, "robinhood": 4663}
-FOMO_NETWORK_NAME = {56: "BSC", 1399811149: "Solana", 4663: "Robinhood Chain"}
-PUMP_CHAINS = {"sol", "bsc", "robinhood"}
+FOMO_NETWORK = {"bsc": 56, "sol": 1399811149, "xlayer": 196, "robinhood": 4663}
+FOMO_NETWORK_NAME = {56: "BSC", 1399811149: "Solana", 196: "X Layer", 4663: "Robinhood Chain"}
+PUMP_CHAINS = {"sol", "bsc", "xlayer", "robinhood"}
 CHAIN_ALIAS = {"bnb": "bsc", "solana": "sol", "rh": "robinhood"}
 EXPLORER = {"bsc": "https://bscscan.com/address/", "sol": "https://solscan.io/account/", "robinhood": "https://gmgn.ai/robinhood/address/",
             "elysium": "https://gmgn.ai/elysium/address/", "xlayer": "https://gmgn.ai/xlayer/address/"}
@@ -157,7 +157,7 @@ def match(payload: dict[str, Any], gmgn_cli: Any = None) -> dict[str, Any]:
     chain = str(payload.get("chain") or ("bsc" if ca.startswith("0x") else "sol")).lower()
     chain = CHAIN_ALIAS.get(chain, chain)
     if chain not in EXPLORER:
-        raise ValueError(f"平台比对目前只支持 BSC、Solana、Robinhood Chain（{chain} 未实作）")
+        raise ValueError(f"平台比对目前只支持 BSC、Solana、X Layer、Robinhood Chain（{chain} 未实作）")
     t0 = time.time()
     gsrc = "gmgn.ai 网页接口"
     try:
@@ -209,7 +209,7 @@ def match(payload: dict[str, Any], gmgn_cli: Any = None) -> dict[str, Any]:
         else:
             f = None
             status["fomo"] = {"ok": False, "error": "没有 FOMO 名单：在这颗币的 FOMO 页按书签小工具，回来按「从剪贴板粘贴并比对」。FOMO 字段为数据缺口。"} if chain in FOMO_NETWORK \
-                else {"ok": False, "skipped": True, "note": "FOMO 比对只支持 BSC、Solana、Robinhood Chain"}
+                else {"ok": False, "skipped": True, "note": "FOMO 比对只支持 BSC、Solana、X Layer、Robinhood Chain"}
         if f is not None:
             warnings = []
             gap = abs(gmgn_at - meta["at"]) if meta.get("at") else None

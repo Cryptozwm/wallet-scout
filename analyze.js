@@ -342,10 +342,11 @@
       </details>` : ""}`;
   }
 
-  const FOMO_BOOKMARKLET = "javascript:(async()=>{try{const m=location.pathname.match(/\\/tokens\\/(bnb|robinhood|solana)\\/([0-9a-zA-Z]{32,44})(?:\\/|$)/);const sol=!!m&&m[1]==='solana';if(!m||!(sol?/^[1-9A-HJ-NP-Za-km-z]{32,44}$/:/^0x[0-9a-fA-F]{40}$/).test(m[2]))return alert('请在 fomo.family 的 BSC、Solana 或 Robinhood 币页使用');const nid={bnb:56,robinhood:4663,solana:1399811149}[m[1]];const ca=m[2];const t=JSON.parse(localStorage.getItem('privy:token')||'null');if(!t)return alert('未登录 FOMO');const r=await fetch('https://prod-api.fomo.family/hodlers/top?tokens='+encodeURIComponent(JSON.stringify([{address:ca,networkId:nid}])),{headers:{Accept:'application/json','X-Supported-Chains':nid===56?'solana,base,bnb':'1,56,143,4663,5042,8453,1399811149',Authorization:'Bearer '+t}});const j=await r.json();const d=(j.responseObject||[])[0]||{};const h=d.topHolders||[];const o={ca:sol?ca:ca.toLowerCase(),networkId:nid,at:Date.now(),total:d.totalHolders,holders:h.map(x=>({handle:x.user&&x.user.userHandle,followers:x.user&&x.user.followers,amount:+x.humanAmount,pnl:x.pnl}))};await navigator.clipboard.writeText(JSON.stringify(o));alert('已拷贝 '+o.ca+' 的 '+o.holders.length+' 笔 FOMO 持有人（不含登录凭证）。回查地址页按「从剪贴板粘贴并比对」，或直接按 Ctrl+V')}catch(e){alert('失败：'+e.message)}})();";
+  const FOMO_BOOKMARKLET = "javascript:(async()=>{try{const m=location.pathname.match(/\\/tokens\\/(bnb|xlayer|robinhood|solana)\\/([0-9a-zA-Z]{32,44})(?:\\/|$)/);const sol=!!m&&m[1]==='solana';if(!m||!(sol?/^[1-9A-HJ-NP-Za-km-z]{32,44}$/:/^0x[0-9a-fA-F]{40}$/).test(m[2]))return alert('请在 fomo.family 的 BSC、Solana、X Layer 或 Robinhood 币页使用');const nid={bnb:56,xlayer:196,robinhood:4663,solana:1399811149}[m[1]];const ca=m[2];const t=JSON.parse(localStorage.getItem('privy:token')||'null');if(!t)return alert('未登录 FOMO');const r=await fetch('https://prod-api.fomo.family/hodlers/top?tokens='+encodeURIComponent(JSON.stringify([{address:ca,networkId:nid}])),{headers:{Accept:'application/json','X-Supported-Chains':nid===56?'solana,base,bnb':'1,56,143,196,4663,5042,8453,1399811149',Authorization:'Bearer '+t}});const j=await r.json();const d=(j.responseObject||[])[0]||{};const h=d.topHolders||[];const o={ca:sol?ca:ca.toLowerCase(),networkId:nid,at:Date.now(),total:d.totalHolders,holders:h.map(x=>({handle:x.user&&x.user.userHandle,followers:x.user&&x.user.followers,amount:+x.humanAmount,pnl:x.pnl}))};await navigator.clipboard.writeText(JSON.stringify(o));alert('已拷贝 '+o.ca+' 的 '+o.holders.length+' 笔 FOMO 持有人（不含登录凭证）。回查地址页按「从剪贴板粘贴并比对」，或直接按 Ctrl+V')}catch(e){alert('失败：'+e.message)}})();";
   const FOMO_CHAINS = {
     bsc: { slug: "bnb", networkId: 56, name: "BSC", sample: "0x..." },
     sol: { slug: "solana", networkId: 1399811149, name: "Solana", sample: "...pump" },
+    xlayer: { slug: "xlayer", networkId: 196, name: "X Layer", sample: "0x..." },
     robinhood: { slug: "robinhood", networkId: 4663, name: "Robinhood", sample: "0x..." },
   };
   const fomoTokenUrl = (chain, ca) => `https://fomo.family/tokens/${FOMO_CHAINS[chain].slug}/${encodeURIComponent(ca)}`;
@@ -607,7 +608,7 @@
   let platformQ = null;
   function platformChain(q) {
     const c = String(q.chain || "").toLowerCase();
-    return c.startsWith("bsc") || c === "bnb" ? "bsc" : c.startsWith("sol") ? "sol" : c.startsWith("robin") ? "robinhood" : "";
+    return c.startsWith("bsc") || c === "bnb" ? "bsc" : c.startsWith("sol") ? "sol" : /^x ?layer/.test(c) ? "xlayer" : c.startsWith("robin") ? "robinhood" : "";
   }
   async function loadPlatform(q, fomoList) {
     const card = $("platform-card");

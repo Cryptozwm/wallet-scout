@@ -267,7 +267,7 @@ function renderHeader() {
 }
 const renderAll = () => { renderHeader(); renderHoldersPane(); };
 
-const PLAT_CHAINS = { bsc: { fomo: "bnb", nid: 56, name: "BSC" }, sol: { fomo: "solana", nid: 1399811149, name: "Solana" }, robinhood: { fomo: "robinhood", nid: 4663, name: "Robinhood" } };
+const PLAT_CHAINS = { bsc: { fomo: "bnb", nid: 56, name: "BSC" }, sol: { fomo: "solana", nid: 1399811149, name: "Solana" }, xlayer: { fomo: "xlayer", nid: 196, name: "X Layer" }, robinhood: { fomo: "robinhood", nid: 4663, name: "Robinhood" } };
 const PLAT_KEY = { fomo: "FOMO", pump: "pump.fun" };
 const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 function platKey() { const p = state.page; return p ? `${p.chain}|${p.ca}` : ""; }

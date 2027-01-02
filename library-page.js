@@ -620,7 +620,7 @@ if (typeof document !== "undefined") {
         const res = await libraryPost("/api/fomo/board-import", { board: r.board });
         let job = res.job || {};
         const saved = job.pnlSaved || 0;
-        say(`${head}；存了 ${saved} 笔 FOMO 盈利，正在绑新名字（Solana 链上反查、BSC 问 GMGN，会跑几分钟）…`, "saved");
+        say(`${head}；存了 ${saved} 笔 FOMO 盈利，正在绑新名字（Solana 链上反查、BSC、X Layer 问 GMGN，会跑几分钟）…`, "saved");
         for (let i = 0; i < 400 && job.running; i += 1) {
           await new Promise((ok) => setTimeout(ok, 3000));
           job = (await libraryPost("/api/fomo/board-status", {})).job || {};
